@@ -5,19 +5,27 @@ const GAME_URL = "https://playloanen.github.io/";
 const API = "https://xwglwqsqbpdeezuzuxow.supabase.co/rest/v1/rpc/loanen_", API_KEY = "sb_publishable_E-mW1Vld07czaDH5BvirSw_OxPhaRHu";
 async function rpc(fn,args={}){const r=await fetch(API+fn,{method:"POST",headers:{apikey:API_KEY,"Content-Type":"application/json"},body:JSON.stringify(args),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error((await r.json().catch(()=>({}))).message||r.status);return r.status===204?null:r.json()}
 const SUBJECTS = ["NI life","Geography","Music & screen","History","Sport","Words & culture","General knowledge"];
-const PTS = [10,25,40,55,75,100], SECS = 25, STOPS = [0,120,280,450,700], EMO = ["🐦","🦔","🦊","🐇","🐿️","🦅"];
+const PTS = [10,25,40,55,75,100], SECS = 25, EMO = ["🐦","🦔","🦊","🐇","🐿️","🦅"];
 const ANIMALS = [["Robin","One of the most common answers."],["Hedgehog","A popular answer."],["Red Fox","A fair few would say this."],["Irish Hare","Not many think of this one."],["Red Squirrel","A rare answer."],["White-tailed Eagle","Hardly anyone says this."]];
 // one road for each weekday, Sunday first: [name, scenery, [landmark, drawing] x5]
 const ROADS = [
  ["The Road to Derry","city",[["Titanic Belfast","titanic"],["Antrim Castle Gardens","tower"],["Seamus Heaney HomePlace","house"],["Roe Valley","forest"],["The Guildhall","hall"]]],
  ["The Causeway Coast","coast",[["Mussenden Temple","temple"],["Dunluce Castle","castle"],["Giant's Causeway","columns"],["Carrick-a-Rede","bridge"],["Fair Head","cliff"]]],
- ["The Glens of Antrim","coast",[["Carrickfergus Castle","castle"],["The Gobbins","bridge"],["Glenarm Castle","tower"],["Glenariff Forest","forest"],["Cushendun Caves","cliff"]]],
+ ["Belfast to the Causeway","coast",[["Harland & Wolff","cranes"],["Newtownabbey","village"],["Lesley Abbeycentre","shop"],["Jordanstown","forest"],["Belfast High School","school"],["Greenisland","village"],["Carrickfergus","village"],["KFC Carrickfergus","diner"],["Model Primary School","school"],["Carrickfergus Castle","castle"],["The House","homely"],["Whitehead","light"],["Ballycarry","village"],["Larne","boat"],["Carnlough","village"],["Cushendall","tower"],["Ballycastle","cliff"],["Giant's Causeway","columns"]]],
  ["The Mournes","mourne",[["Narrow Water Castle","tower"],["Cloughmore Stone","stones"],["Silent Valley","water"],["Slieve Donard","peak"],["Dundrum Castle","castle"]]],
  ["Strangford and the Ards","lough",[["Scrabo Tower","tower"],["Mount Stewart","hall"],["Grey Abbey","abbey"],["Portaferry","boat"],["Castle Ward","castle"]]],
  ["The Fermanagh Lakes","lough",[["Crom Castle","castle"],["Florence Court","hall"],["Cuilcagh Boardwalk","peak"],["Enniskillen Castle","tower"],["Devenish Island","abbey"]]],
  ["The Sperrins","moor",[["Lough Fea","water"],["Beaghmore Stone Circles","stones"],["Sawel Mountain","peak"],["Gortin Glens","forest"],["Ulster American Folk Park","house"]]]
 ];
+// How far along each landmark is: five have set distances, longer roads are spaced evenly.
+const stopsOf=st=>st.length===5?[0,120,280,450,700]:st.map((_,i)=>Math.round(i*140/(st.length-1))*5);
 const LM = {
+ school:`<path fill="#a9502f" d="M-30 0v-22h60V0z"/><path fill="#8c3f24" d="M-10 0v-32h20V0z"/><path fill="var(--roof)" d="M-33-22h22v-5h-19zM33-22H11v-5h19zM-14-32L0-43l14 11z"/><path fill="var(--lit)" d="M-26-17h6v8h-6zM-17-17h5v8h-5zM12-17h5v8h-5zM20-17h6v8h-6zM-4 0v-12h8V0z"/><circle cy="-34" r="3.500" fill="#fff"/><path stroke="#333" stroke-width="1" d="M0-34v-2.500M0-34h1.800"/><path stroke="var(--roof)" stroke-width="2" d="M24-27v-19"/><path fill="#ffcf1f" d="M24-46l12 4-12 4z"/>`,
+ shop:`<path fill="var(--wash)" d="M-34 0v-24h68V0z"/><path fill="#3f7fae" d="M-34-24h68v-9h-68z"/><path fill="#fff" d="M-20-30h40v3h-40z"/><path fill="var(--lit)" d="M-29-16h16v16h-16zM13-16h16v16H13z"/><path fill="#3f7fae" d="M-9-17H9V0H-9z"/><path fill="var(--wash)" d="M-1-17h2V0h-2z"/><path fill="#d8432f" d="M-31-16h20v-4h-20zM11-16h20v-4H11z"/>`,
+ village:`<path fill="var(--stone)" d="M-6 0v-28H8V0z"/><path fill="var(--roof)" d="M-9-28L1-54l10 26z"/><path fill="var(--lit)" d="M-2-22h6v8h-6zM-2 0v-9h6V0z"/><path fill="var(--wash)" d="M-32 0v-14h20V0zM14 0v-16h20V0z"/><path fill="var(--roof)" d="M-35-14l6-9h14l6 9zM11-16l6-9h14l6 9z"/><path fill="#d8432f" d="M-25 0v-8h5V0z"/><path fill="#3f7fae" d="M21 0v-9h5V0z"/><path fill="var(--lit)" d="M29-11h4v5h-4zM-17-10h4v5h-4z"/>`,
+ diner:`<path fill="var(--wash)" d="M-26 0v-20h44V0z"/><path fill="#d8432f" d="M-30-20l5-9h42l5 9z"/><path fill="var(--lit)" d="M-21-15h12v9h-12zM-4 0v-15H5V0zM9-15h6v9H9z"/><path fill="var(--roof)" d="M26 0v-36h3V0z"/><circle cx="27.500" cy="-41" r="10" fill="#fff"/><path fill="#b8672a" d="M22-45q5-5 9-1 3 5-2 8l-4 0q-4-3-3-7z"/><path fill="#f3eadb" stroke="#c9b08c" d="M29-39l4 4-2 2-4-4z"/>`,
+ homely:`<path fill="#b35a38" d="M-18 0v-26h36V0z"/><path fill="var(--roof)" d="M-22-26L0-43l22 17z"/><path fill="var(--stone2)" d="M9-44h6v9l-6-4z"/><path fill="var(--lit)" d="M-13-21h9v7h-9zM4-21h9v7H4zM-13-10h9v7h-9z"/><path fill="#ffcf1f" d="M4 0v-11h8V0z"/><path fill="var(--h4)" d="M-30 0q-2-9 6-9t6 9zM18 0q0-7 6-7t6 7z"/><path fill="#d8432f" d="M0-32q-5-4-2.500-6T0-36q0-4 2.500-2T0-32z"/>`,
+
  castle:`<path fill="var(--stone)" d="M-26 0V-30h6v5h5v-5h6v5h6v-20h6v5h5v-5h6v20h5v-5h7V0z"/><path fill="var(--stone2)" d="M10 0V-25h5v-5h7V0z"/><path fill="var(--lit)" d="M-5 0v-10a4 4 0 0 1 8 0V0zM-2-33h4v8h-4zM-18-20h4v7h-4z"/>`,
  tower:`<path fill="var(--stone)" d="M-10 0V-46h20V0z"/><path fill="var(--stone2)" d="M3 0V-46h7V0z"/><path fill="var(--roof)" d="M-13-46 0-66l13 20z"/><path fill="var(--stone)" d="M-22 0v-16h12V0zM10 0v-16h12V0z"/><path fill="var(--lit)" d="M-3-38h5v8h-5zM-3 0v-10h6V0z"/>`,
  temple:`<path fill="var(--stone)" d="M-18 0v-26h36V0z"/><path fill="var(--roof)" d="M-20-28a20 18 0 0 1 40 0z"/><path fill="var(--stone2)" d="M-21-30h42v5h-42zM-20-4h40v4h-40z"/><path fill="var(--lit)" d="M-4-4v-14h8v14z"/><path stroke="var(--stone2)" stroke-width="3" d="M-14-25V-4M-9-25V-4M9-25V-4M14-25V-4"/>`,
@@ -105,9 +113,10 @@ const PROPS={
  swan:["A swan. Admire it from here.",`<g class="bob"><path fill="#fff" d="M-14-3q-3-9 8-9 9-1 15 2l5-3q0 10-9 13-14 2-19-3z"/><path fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" d="M-11-6q-6-9-2-14 4-3 5 1"/><path fill="#f28c28" d="M-7-20l6 2-6 2z"/></g>`],
  cranes:["Samson and Goliath, Belfast's big yellow cranes.",`<g fill="none" stroke="#f2b51d" stroke-width="5"><path d="M-46 0v-42h40V0M4 0v-52h46V0"/><path stroke-width="7" d="M-52-42h52M-2-52h58"/></g><path fill="#23272b" d="M-34-36h14v5h-14zM18-46h16v5H18z"/>`]
 };
+LM.cranes=`<g transform="scale(.62)">${PROPS.cranes[1]}</g>`;LM.light=PROPS.light[1];
 function drawScene(){const box=$("#scene"),w=box.clientWidth,h=box.clientHeight;if(w<50||h<50)return;
  const [name,kind,stops]=roadOf(N),r=rnd(N*7919+11),wide=w/h>1.15,k=Math.max(.72,Math.min(1.5,Math.min(w/480,h/430)));
- const wet=kind==="coast"||kind==="lough"||kind==="city",hz=h*(wide?.36:.3),small=w<560||h<360;
+ const wet=kind==="coast"||kind==="lough"||kind==="city",hz=h*(wide?.36:.3),small=w<560||h<360,many=stops.length>5,hide=small||many&&w<700,mk=many&&!small?.72:1,miles_=stopsOf(stops);
  const put=(id,x,y,s,flip)=>`<g data-f="${id}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})scale(${(flip?-s:s).toFixed(2)} ${s.toFixed(2)})"><rect x="-26" y="-44" width="52" height="48" fill="transparent"/>${PROPS[id][1].replace("@SHEEP",SHEEP)}</g>`;
  let o=`<defs><linearGradient id="sk" x2="0" y2="1"><stop stop-color="var(--sky1)"/><stop offset="1" stop-color="var(--sky2)"/></linearGradient><linearGradient id="sh" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".13"/><stop offset=".25" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#04200f" stop-opacity=".22"/></linearGradient><linearGradient id="wa" x2="0" y2="1"><stop stop-color="var(--water2)"/><stop offset="1" stop-color="var(--water)"/></linearGradient><radialGradient id="gl"><stop stop-color="var(--sun)" stop-opacity=".8"/><stop offset="1" stop-color="var(--sun)" stop-opacity="0"/></radialGradient></defs><rect width="${w}" height="${hz+h*.25}" fill="url(#sk)"/>`;
  for(let i=0;i<34;i++)o+=`<circle class="${i%3?"":"tw"}" cx="${r()*w}" cy="${r()*hz*.85}" r="${.7+r()*1.100}" fill="var(--star)"/>`;
@@ -133,26 +142,26 @@ function drawScene(){const box=$("#scene"),w=box.clientWidth,h=box.clientHeight;
   const hw=2.500+i*.7;hd+=curve(p);
   o+=`<path fill="url(#sh)" d="${d}"/><path fill="none" stroke="var(--hedge)" stroke-width="${hw}" d="${hd}"/><path fill="none" stroke="var(--hedge)" stroke-width="${hw*1.900}" stroke-linecap="round" stroke-dasharray="0 ${hw*1.700}" d="${hd}"/><path fill="none" stroke="var(--h4)" stroke-width="${hw*.9}" stroke-linecap="round" stroke-dasharray="0 ${hw*1.700}" transform="translate(0 ${-hw*.4})" d="${hd}"/></g>`}
  // the lane, with a strip of grass up the middle
- const F=wide?[[.1,.82],[.2,.72],[.33,.84],[.5,.9],[.6,.7],[.44,.58],[.6,.5],[.8,.68],[.93,.6],[.86,.44]]:[[.14,.9],[.45,.9],[.8,.84],[.84,.73],[.5,.69],[.18,.63],[.2,.53],[.52,.5],[.8,.46],[.74,.38]];
- const d=curve(F.map(([x,y])=>[+(x*w).toFixed(1),+(y*h).toFixed(1)])),rw=17*k;
+ const F=many?[[.09,.88],[.45,.9],[.84,.88],[.93,.8],[.8,.745],[.48,.755],[.17,.735],[.07,.665],[.19,.6],[.5,.615],[.82,.595],[.93,.53],[.8,.47],[.5,.475],[.2,.45]]:wide?[[.1,.82],[.2,.72],[.33,.84],[.5,.9],[.6,.7],[.44,.58],[.6,.5],[.8,.68],[.93,.6],[.86,.44]]:[[.14,.9],[.45,.9],[.8,.84],[.84,.73],[.5,.69],[.18,.63],[.2,.53],[.52,.5],[.8,.46],[.74,.38]];
+ const d=curve(F.map(([x,y])=>[+(x*w).toFixed(1),+(y*h).toFixed(1)])),rw=(many?14:17)*k;
  const t=document.createElementNS("http://www.w3.org/2000/svg","path");t.setAttribute("d",d);const len=t.getTotalLength(),on=[];for(let i=0;i<=70;i++)on.push(t.getPointAtLength(len*i/70));
- const at=STOPS.map(s=>t.getPointAtLength(len*s/700)),used=[],free=(x,y,g)=>on.every(p=>Math.hypot(p.x-x,(p.y-y)*1.200)>g*.62)&&at.every(p=>Math.hypot(p.x-x,p.y-20*k-y)>g*1.500)&&used.every(p=>Math.hypot(p[0]-x,(p[1]-y)*1.500)>g*.95);
+ const at=miles_.map(s=>t.getPointAtLength(len*s/700)),used=[],free=(x,y,g)=>on.every(p=>Math.hypot(p.x-x,(p.y-y)*1.200)>g*.62)&&at.every(p=>Math.hypot(p.x-x,p.y-20*k-y)>g*1.500)&&used.every(p=>Math.hypot(p[0]-x,(p[1]-y)*1.500)>g*.95);
  const bits=[],want=kind==="moor"?["stack","whin","sheep","tree","sheep","whin","house","stack","tractor","sheep","whin","tree","sheep","cow"]:["house","sheep","tree","cow","whin","tractor","sheep","tree","bales","whin","sheep","house","cow","whin","sheep","tree","sheep","whin","house","tree","cow","bales"];
- for(const id of want.slice(0,small?12:22))for(let a=0;a<40;a++){const x=w*(.04+r()*.92),y=top+h*.07+r()*(h-top-h*.08),s=k*(.55+.55*(y-top)/(h-top));if(!free(x,y,48*s+10*k))continue;used.push([x,y]);bits.push([y,put(id,x,y,s,r()<.5)]);if(id==="sheep"&&free(x+26*s,y+7*s,26*s)){bits.push([y+7*s,put(id,x+26*s,y+7*s,s*.85,1)])}break}
+ for(const id of want.slice(0,many?(small?8:14):small?12:22))for(let a=0;a<40;a++){const x=w*(.04+r()*.92),y=top+h*.07+r()*(h-top-h*.08),s=k*(.55+.55*(y-top)/(h-top));if(!free(x,y,48*s+10*k))continue;used.push([x,y]);bits.push([y,put(id,x,y,s,r()<.5)]);if(id==="sheep"&&free(x+26*s,y+7*s,26*s)){bits.push([y+7*s,put(id,x+26*s,y+7*s,s*.85,1)])}break}
  o+=bits.sort((a,b)=>a[0]-b[0]).map(b=>b[1]).join("");
  o+=`<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${d}" stroke="#0a2a14" stroke-opacity=".28" stroke-width="${rw+8}" transform="translate(0 ${4*k})"/><path d="${d}" stroke="var(--edge)" stroke-width="${rw+5}"/><path id="lane" d="${d}" stroke="var(--road)" stroke-width="${rw}"/><path d="${d}" stroke="var(--verge)" stroke-width="${rw*.2}" stroke-dasharray="${9*k} ${6*k}"/><path id="gone" d="${d}" stroke="var(--trail)" stroke-width="${rw*.5}" stroke-dasharray="${len}" stroke-dashoffset="${len}"/></g>`;
- stops.forEach(([nm,spr],i)=>{const p=at[i],s=k*(small?1.050:1.250);o+=`<ellipse cx="${p.x+4*k}" cy="${p.y-rw*.75}" rx="${34*s}" ry="${6*s}" fill="#0a2a14" opacity=".25"/><g transform="translate(${p.x} ${p.y-rw*.8})scale(${s})">${LM[spr]}</g><circle class="stop" data-i="${i}" cx="${p.x}" cy="${p.y}" r="${rw*.5}" fill="var(--bg)" stroke="var(--ink)" stroke-width="3"/>`});
- stops.forEach(([nm],i)=>{const p=at[i],tw=nm.length*7+20,x=Math.max(tw/2+6,Math.min(w-tw/2-6,p.x)),y=Math.min(h-17,p.y+24*k+13);o+=`<g class="lab" data-i="${i}"${small?" visibility='hidden'":""}><rect x="${x-tw/2}" y="${y-13}" width="${tw}" height="25" rx="5" fill="#6b3f1d" stroke="#fff" stroke-width="2"/><text text-anchor="middle" x="${x}" y="${y+4.500}">${esc(nm)}</text></g>`});
- o+=`<g id="me"><circle r="${24*k}" fill="var(--bg)" stroke="var(--trail)" stroke-width="${4*k}"/><g id="meb" transform="scale(${.52*k})translate(-35 -31)"></g></g>`;
+ stops.forEach(([nm,spr],i)=>{const p=at[i],s=k*(many?(small?.72:.86):small?1.050:1.250);o+=`<ellipse cx="${p.x+4*k}" cy="${p.y-rw*.75}" rx="${34*s}" ry="${6*s}" fill="#0a2a14" opacity=".25"/><g data-l="${esc(nm)}" transform="translate(${p.x} ${p.y-rw*.8})scale(${s})"><rect x="-26" y="-44" width="52" height="60" fill="transparent"/>${LM[spr]}</g><circle class="stop" data-i="${i}" cx="${p.x}" cy="${p.y}" r="${rw*.5}" fill="var(--bg)" stroke="var(--ink)" stroke-width="3"/>`});
+ stops.forEach(([nm],i)=>{const p=at[i],tw=nm.length*7+(many?14:20),x=Math.max(tw/2+6,Math.min(w-tw/2-6,p.x)),y=Math.min(h-17,p.y+(many&&!small?rw*.5+17:24*k+13));o+=`<g class="lab" data-i="${i}"${hide?" visibility='hidden'":""}><rect x="${x-tw/2}" y="${y-13}" width="${tw}" height="25" rx="5" fill="#6b3f1d" stroke="#fff" stroke-width="2"/><text text-anchor="middle" x="${x}" y="${y+4.500}">${esc(nm)}</text></g>`});
+ o+=`<g id="me"><circle r="${24*k*mk}" fill="var(--bg)" stroke="var(--trail)" stroke-width="${4*k}"/><g id="meb" transform="scale(${.52*k*mk})translate(-35 -31)"></g></g>`;
  box.innerHTML=`<svg class="land" viewBox="0 0 ${w} ${h}" aria-hidden="true">${o}</svg><div class="sign"><h2>${esc(name)}</h2><p id="far"></p></div>`;
- R={len,k,small,lane:$("#lane"),at:null};travel(true)}
-$("#scene").addEventListener("click",e=>{const g=e.target.closest("[data-f]");if(!g)return;toast(PROPS[g.dataset.f][0]);g.firstElementChild.nextElementSibling?.animate?.([{translate:"0 0"},{translate:"0 -10px"},{translate:"0 0"}],{duration:350,easing:"ease-out"})});
+ R={len,k,small:hide,lane:$("#lane"),at:null};travel(true)}
+$("#scene").addEventListener("click",e=>{const lm=e.target.closest("[data-l]");if(lm)return toast(lm.dataset.l);const g=e.target.closest("[data-f]");if(!g)return;toast(PROPS[g.dataset.f][0]);g.firstElementChild.nextElementSibling?.animate?.([{translate:"0 0"},{translate:"0 -10px"},{translate:"0 0"}],{duration:350,easing:"ease-out"})});
 let anim=0;
-function travel(jump){if(!R)return;const g=game(N),m=miles(g),st=roadOf(N)[2],last=(g?.a||[]).filter(x=>x&&x.b>=0).at(-1),i=STOPS.findLastIndex(s=>m>=s);
+function travel(jump){if(!R)return;const g=game(N),m=miles(g),st=roadOf(N)[2],STOPS=stopsOf(st),end=st.length-1,last=(g?.a||[]).filter(x=>x&&x.b>=0).at(-1),i=STOPS.findLastIndex(s=>m>=s);
  $("#meb").innerHTML=last?BEAST[last.b]:SHEEP;
- $("#far").textContent=g?i===4?`${m} miles. The whole road.`:`${m} miles. Next: ${st[i+1][0]} at ${STOPS[i+1]}`:`Journey ${N}, starting at ${st[0][0]}`;
+ $("#far").textContent=g?i===end?`${m} miles. The whole road.`:`${m} miles. Next: ${st[i+1][0]} at ${STOPS[i+1]}`:`Journey ${N}, starting at ${st[0][0]}`;
  document.querySelectorAll(".stop").forEach(e=>e.setAttribute("fill",g&&+e.dataset.i<=i?"var(--trail)":"var(--bg)"));
- if(R.small)document.querySelectorAll(".lab").forEach(e=>e.setAttribute("visibility",+e.dataset.i===(g?Math.min(4,i+1):0)?"visible":"hidden"));
+ if(R.small)document.querySelectorAll(".lab").forEach(e=>e.setAttribute("visibility",+e.dataset.i===(g?Math.min(end,i+1):0)?"visible":"hidden"));
  const to=R.len*m/700,from=jump||R.at==null?to:R.at;$("#gone").style.strokeDashoffset=R.len-to;
  cancelAnimationFrame(anim);const t0=performance.now(),D=matchMedia("(prefers-reduced-motion:reduce)").matches||jump?1:1100;
  const step=t=>{const f=Math.min(1,(t-t0)/D),e=f<.5?2*f*f:1-(2-2*f)**2/2,p=R.lane.getPointAtLength(from+(to-from)*e);$("#me")?.setAttribute("transform",`translate(${p.x} ${p.y})`);R.at=from+(to-from)*e;if(f<1)anim=requestAnimationFrame(step)};step(t0+(D===1?1:0))}
@@ -166,7 +175,7 @@ const tip=()=>app()||!phone||S.tip?"":`<div class="tip"><h3>Put Loanen on your h
 function wireTip(){if($("#t-no"))$("#t-no").onclick=()=>{S.tip=1;save();$(".tip").remove()};if($("#t-add"))$("#t-add").onclick=()=>{ask?.prompt();ask=null}}
 function home(){const d=DAYS[N],[name,,st]=roadOf(N);
  if(!d){view.innerHTML=`<h1>The next road isn't ready yet</h1><p>Today's questions haven't been written. Check back in a wee while.</p>`;return}
- view.innerHTML=`<h1>Seven questions. One road.</h1><p>Every question has loads of right answers. Give one that hardly anybody else would think of, and you'll go further from ${esc(st[0][0])} to ${esc(st[4][0])}.</p>
+ view.innerHTML=`<h1>Seven questions. One road.</h1><p>Every question has loads of right answers. Give one that hardly anybody else would think of, and you'll go further from ${esc(st[0][0])} to ${esc(st.at(-1)[0])}.</p>
  <button class="go" id="b-go">Start today's journey</button><p class="soft small">25 seconds each. Wrong answers cost nothing.</p>
  <div class="sp6">${ANIMALS.map((a,i)=>`<div class="r${i}">${beast(i)}<b>${a[0]}</b>${PTS[i]} miles</div>`).join("")}</div>
  ${tip()}<p class="soft small">Journey ${N} is ${esc(name)}. A new road opens every day at 8am. Tap things along the road to see what they are.</p>`;wireTip();
@@ -190,15 +199,15 @@ function play(){const g=game(N),q=DAYS[N]?.q[g.i];if(!q)return show("home");
  t();if(!g.a[g.i])tick=setInterval(t,100)}
 
 const confetti=()=>`<div class="conf" aria-hidden="true">${Array.from({length:26},(_,i)=>`<i style="left:${(i*37)%100}%;background:${["#ffcf1f","#d8432f","#3f9ec0","#5fa33f","#b06fc4"][i%5]};animation-delay:${(i%9)*70}ms"></i>`).join("")}</div>`;
-function reveal(fresh){const g=game(N),x=g.a[g.i],last=g.i===6,before=miles(g)-(x.b>=0?PTS[x.b]:0),now=miles(g),st=roadOf(N)[2],pass=STOPS.findIndex((s,i)=>i&&s>before&&s<=now);
+function reveal(fresh){const g=game(N),x=g.a[g.i],last=g.i===6,before=miles(g)-(x.b>=0?PTS[x.b]:0),now=miles(g),st=roadOf(N)[2],pass=stopsOf(st).findLastIndex((s,i)=>i&&s>before&&s<=now);
  view.innerHTML=`<div class="soft">${g.i+1} of 7 · ${SUBJECTS[DAYS[N].q[g.i].s]}</div><h2>${esc(DAYS[N].q[g.i].q)}</h2><div class="spot r${x.b}">${x.b>3?confetti():""}${beast(x.b)}<div>${x.b<0?`<h3>No answer this time</h3><p>You stay where you are.</p>`:`<div class="mi">+<span id="up">${PTS[x.b]}</span> miles</div><h3>${esc(x.v)}</h3><p>${ANIMALS[x.b][0]}. ${ANIMALS[x.b][1]}</p>`}</div></div>${pass>0?`<p><b>You've reached ${esc(st[pass][0])}.</b></p>`:""}
  <button class="go" id="next">${last?"See how far you got":"Next question"}</button>`;
  if(fresh){travel();if(x.b>=0&&!matchMedia("(prefers-reduced-motion:reduce)").matches){const t0=performance.now(),f=t=>{const e=$("#up");if(!e)return;const p=Math.min(1,Math.max(0,(t-t0)/700));e.textContent=Math.round(PTS[x.b]*p);if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)}}$("#next").focus({preventScroll:true});
  $("#next").onclick=()=>{if(last){g.done=true;g.at=Date.now();save();push();show("results")}else{g.i++;g.t0=Date.now();save();play()}}}
 
 const shareText=()=>{const g=game(N);return`Loanen ${N}: ${roadOf(N)[0]}\n${miles(g)} miles\n${g.a.map(x=>x&&x.b>=0?EMO[x.b]:"➖").join("")}${GAME_URL?"\n"+GAME_URL:""}`};
-function results(){const g=game(N),m=miles(g),st=roadOf(N)[2],i=STOPS.findLastIndex(s=>m>=s),d=DAYS[N];
- view.innerHTML=`<div><div class="total">${m} miles</div><p>${i===4?"The whole road. Take a bow.":i?`You made it past ${esc(st[i][0])}.`:`You're still in sight of ${esc(st[0][0])}.`} ${streak()>1?streak()+" days in a row.":""}</p></div>
+function results(){const g=game(N),m=miles(g),st=roadOf(N)[2],i=stopsOf(st).findLastIndex(s=>m>=s),d=DAYS[N];
+ view.innerHTML=`<div><div class="total">${m} miles</div><p>${i===st.length-1?"The whole road. Take a bow.":i?`You made it past ${esc(st[i][0])}.`:`You're still in sight of ${esc(st[0][0])}.`} ${streak()>1?streak()+" days in a row.":""}</p></div>
  <div class="beasts">${Array.from({length:7},(_,j)=>g.a[j]?.b>=0?beast(g.a[j].b):"<span>–</span>").join("")}</div>
  <button class="go" id="share">Share your result</button><div class="row"><button id="tol">Compare with friends</button><span class="soft small" id="cd"></span></div>
  <div>${g.a.map((x,j)=>{const q=d?.q[j],tr=[...new Set(g.tries?.[j]||[])].filter(t=>q&&!check(q,t).hit);return`<div class="res">${x?.b>=0?beast(x.b):`<span class="none soft">–</span>`}<div class="soft small">${esc(q?.q||SUBJECTS[j])}</div><span class="n">${x?.b>=0?PTS[x.b]:0} mi</span><div><b>${esc(x?.v||"No answer")}</b> <span class="soft small" data-c="${j}"></span></div><span></span>
