@@ -183,7 +183,7 @@ function travel(jump){if(!R)return;const g=game(N),m=miles(g),st=roadOf(N)[2],ST
  $("#meb").innerHTML=last?BEAST[last.b]:SHEEP;
  $("#far").textContent=g?i===end?`${m} miles. The whole road.`:`${m} miles. Next: ${st[i+1][0]} at ${STOPS[i+1]}`:`Journey ${N}, starting at ${st[0][0]}`;
  document.querySelectorAll(".stop").forEach(e=>e.setAttribute("fill",g&&+e.dataset.i<=i?"var(--trail)":"var(--bg)"));
- if(R.small)document.querySelectorAll(".lab").forEach(e=>e.setAttribute("visibility",+e.dataset.i===(g?Math.min(end,i+1):0)?"visible":"hidden"));
+ if(R.small)document.querySelectorAll(".lab").forEach(e=>e.setAttribute("visibility",!g&&+e.dataset.i===0?"visible":"hidden"));
  const to=R.along(m),from=jump||R.at==null?to:R.at;$("#gone").style.strokeDashoffset=R.len-to;
  cancelAnimationFrame(anim);const t0=performance.now(),D=matchMedia("(prefers-reduced-motion:reduce)").matches||jump?1:1100;
  const step=t=>{const f=Math.min(1,(t-t0)/D),e=f<.5?2*f*f:1-(2-2*f)**2/2,p=R.lane.getPointAtLength(from+(to-from)*e);$("#me")?.setAttribute("transform",`translate(${p.x} ${p.y})`);R.at=from+(to-from)*e;if(f<1)anim=requestAnimationFrame(step)};step(t0+(D===1?1:0))}
