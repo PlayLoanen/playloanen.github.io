@@ -1,0 +1,16 @@
+# Each morning: copy players' appeals into appeals.json so the daily question writer can read them.
+name: Fetch appeals
+on:
+  schedule: [{cron: "17 5 * * *"}]
+  workflow_dispatch:
+permissions: {contents: write}
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fsS --retry 3 -X POST "https://xwglwqsqbpdeezuzuxow.supabase.co/rest/v1/rpc/loanen_appeals_open" -H "apikey: sb_publishable_E-mW1Vld07czaDH5BvirSw_OxPhaRHu" -H "Content-Type: application/json" -d '{}' -o appeals.json
+          python3 -c "import json;d=json.load(open('appeals.json'));assert isinstance(d,list);json.dump(d,open('appeals.json','w'),ensure_ascii=False,indent=1)"
+          git config user.name "loanen-bot"; git config user.email "loanen-bot@users.noreply.github.com"
+          git add appeals.json; git diff --cached --quiet || (git commit -m "Fetch appeals" && git pull --rebase && git push)
