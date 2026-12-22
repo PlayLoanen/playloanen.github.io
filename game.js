@@ -1,0 +1,256 @@
+{
+// ---------- constants ----------
+const GAME_URL = "https://kristianbell100.github.io/loanen/";
+// The publishable key is meant to be public: it can only call the functions in setup.sql.
+const API = "https://xwglwqsqbpdeezuzuxow.supabase.co/rest/v1/rpc/loanen_", API_KEY = "sb_publishable_E-mW1Vld07czaDH5BvirSw_OxPhaRHu";
+async function rpc(fn,args={}){const r=await fetch(API+fn,{method:"POST",headers:{apikey:API_KEY,"Content-Type":"application/json"},body:JSON.stringify(args),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error((await r.json().catch(()=>({}))).message||r.status);return r.status===204?null:r.json()}
+const SUBJECTS = ["NI life","Geography","Music & screen","History","Sport","Words & culture","General knowledge"];
+const PTS = [10,25,40,55,75,100], SECS = 25, STOPS = [0,120,280,450,700], EMO = ["🐦","🦔","🦊","🐇","🐿️","🦅"];
+const ANIMALS = [["Robin","One of the most common answers."],["Hedgehog","A popular answer."],["Red Fox","A fair few would say this."],["Irish Hare","Not many think of this one."],["Red Squirrel","A rare answer."],["White-tailed Eagle","Hardly anyone says this."]];
+// one road for each weekday, Sunday first: [name, scenery, [landmark, drawing] x5]
+const ROADS = [
+ ["The Road to Derry","city",[["Titanic Belfast","titanic"],["Antrim Castle Gardens","tower"],["Seamus Heaney HomePlace","house"],["Roe Valley","forest"],["The Guildhall","hall"]]],
+ ["The Causeway Coast","coast",[["Mussenden Temple","temple"],["Dunluce Castle","castle"],["Giant's Causeway","columns"],["Carrick-a-Rede","bridge"],["Fair Head","cliff"]]],
+ ["The Glens of Antrim","coast",[["Carrickfergus Castle","castle"],["The Gobbins","bridge"],["Glenarm Castle","tower"],["Glenariff Forest","forest"],["Cushendun Caves","cliff"]]],
+ ["The Mournes","mourne",[["Narrow Water Castle","tower"],["Cloughmore Stone","stones"],["Silent Valley","water"],["Slieve Donard","peak"],["Dundrum Castle","castle"]]],
+ ["Strangford and the Ards","lough",[["Scrabo Tower","tower"],["Mount Stewart","hall"],["Grey Abbey","abbey"],["Portaferry","boat"],["Castle Ward","castle"]]],
+ ["The Fermanagh Lakes","lough",[["Crom Castle","castle"],["Florence Court","hall"],["Cuilcagh Boardwalk","peak"],["Enniskillen Castle","tower"],["Devenish Island","abbey"]]],
+ ["The Sperrins","moor",[["Lough Fea","water"],["Beaghmore Stone Circles","stones"],["Sawel Mountain","peak"],["Gortin Glens","forest"],["Ulster American Folk Park","house"]]]
+];
+const LM = {
+ castle:`<path fill="var(--stone)" d="M-26 0V-30h6v5h5v-5h6v5h6v-20h6v5h5v-5h6v20h5v-5h7V0z"/><path fill="var(--stone2)" d="M10 0V-25h5v-5h7V0z"/><path fill="var(--lit)" d="M-5 0v-10a4 4 0 0 1 8 0V0zM-2-33h4v8h-4zM-18-20h4v7h-4z"/>`,
+ tower:`<path fill="var(--stone)" d="M-10 0V-46h20V0z"/><path fill="var(--stone2)" d="M3 0V-46h7V0z"/><path fill="var(--roof)" d="M-13-46 0-66l13 20z"/><path fill="var(--stone)" d="M-22 0v-16h12V0zM10 0v-16h12V0z"/><path fill="var(--lit)" d="M-3-38h5v8h-5zM-3 0v-10h6V0z"/>`,
+ temple:`<path fill="var(--stone)" d="M-18 0v-26h36V0z"/><path fill="var(--roof)" d="M-20-28a20 18 0 0 1 40 0z"/><path fill="var(--stone2)" d="M-21-30h42v5h-42zM-20-4h40v4h-40z"/><path fill="var(--lit)" d="M-4-4v-14h8v14z"/><path stroke="var(--stone2)" stroke-width="3" d="M-14-25V-4M-9-25V-4M9-25V-4M14-25V-4"/>`,
+ columns:`<g fill="var(--stone2)"><path d="M-30 0v-10l6-3 6 3V0zM-18 0v-20l6-3 6 3V0zM-6 0v-32l6-3 6 3V0zM6 0v-24l6-3 6 3V0zM18 0v-13l6-3 6 3V0z"/></g><g fill="var(--stone)"><path d="M-30-10l6-3 6 3-6 3zM-18-20l6-3 6 3-6 3zM-6-32l6-3 6 3-6 3zM6-24l6-3 6 3-6 3zM18-13l6-3 6 3-6 3z"/></g>`,
+ bridge:`<path fill="var(--stone2)" d="M-34 0v-24l10-3 7 6v21zM34 0v-28l-9-2-8 7V0z"/><path fill="var(--h2)" d="M-34-24l10-3 7 6-5 1zM34-28l-9-2-8 7 6 1z"/><path fill="none" stroke="var(--roof)" stroke-width="2.5" d="M-18-20Q0-8 18-22M-18-28Q0-17 18-30M-10-24v8M0-21v8M10-24v7"/>`,
+ cliff:`<path fill="var(--stone2)" d="M-30 0l4-34 18-10 20 4 16 12 4 28z"/><path fill="var(--h1)" d="M-26-34l18-10 20 4 16 12-10-3-14-5-14 1z"/><path fill="var(--roof)" d="M-8 0q0-18 8-18t8 18z"/><path stroke="var(--stone)" stroke-width="2" d="M-18-30l-2 24M14-28l3 22"/>`,
+ forest:`<g fill="var(--hedge)"><path d="M-24-6l10-30 10 30zM4-6l11-34 11 34z"/></g><path fill="var(--h4)" d="M-12-4L0-46 12-4z"/><path fill="var(--edge)" d="M-2-4h4v5h-4zM-16-6h3v6h-3zM14-6h3v6h-3z"/>`,
+ water:`<ellipse rx="34" ry="11" cy="-9" fill="var(--edge)"/><ellipse rx="31" ry="9" cy="-9" fill="var(--water)"/><path stroke="var(--wash)" stroke-width="2" stroke-linecap="round" d="M-16-11h12M2-7h14"/><path fill="var(--stone)" d="M18-10v-17h8v17z"/><path fill="var(--roof)" d="M16-27l6-7 6 7z"/>`,
+ peak:`<path fill="var(--mid)" d="M-36 0L-6-48l8 6L36 0z"/><path fill="var(--far)" d="M-6-48l8 6L36 0H4z"/><path fill="var(--wash)" d="M-6-48l-7 11 6-2 4 5 5-6 0-2z"/>`,
+ stones:`<g fill="var(--stone)"><path d="M-28 0l1-15 7-3 3 18zM-10-4l1-24 8-3 4 27zM14 0l-1-19 8-3 5 22z"/></g><g fill="var(--stone2)"><path d="M-20-18l3 18h-5zM-1-31l4 27h-6zM21-22l5 22h-6z"/></g>`,
+ abbey:`<path fill="var(--stone)" fill-rule="evenodd" d="M-24 0v-30l12-14L0-30V0zM-17 0h10v-18q-5-8-10 0z"/><path fill="var(--stone2)" d="M0 0v-20h8v6h7v-4h6V0z"/><path fill="var(--stone)" d="M14 0v-52l5-9 5 9V0z"/>`,
+ boat:`<path fill="var(--water)" d="M-34 0q0-8 34-8T34 0z"/><path fill="#c8402f" d="M-20-12h40l-7 11h-26z"/><path fill="var(--wash)" d="M0-15v-34L18-15zM-3-15v-28l-13 28z"/>`,
+ house:`<path fill="var(--wash)" d="M-24 0v-18h48V0z"/><path fill="var(--roof)" d="M-28-18l8-14h40l8 14z"/><path fill="#c8402f" d="M-4 0v-13h8V0z"/><path fill="var(--lit)" d="M-18-13h8v7h-8zM10-13h8v7h-8z"/><path fill="var(--stone2)" d="M10-40h6v9h-6z"/>`,
+ hall:`<path fill="var(--stone)" d="M-28 0v-26h56V0z"/><path fill="var(--stone2)" d="M-30-26h60v-4h-60zM-14-30L0-41l14 11z"/><path fill="var(--stone)" d="M-5-38v-14H5v14z"/><path fill="var(--roof)" d="M-7-52L0-64l7 12z"/><path fill="var(--lit)" d="M-23-20h6v9h-6zM-13-20h6v9h-6zM7-20h6v9H7zM17-20h6v9h-6zM-4 0v-14h8V0z"/>`,
+ titanic:`<path fill="var(--stone)" d="M-34 0l-4-32 20 9 6 23zM34 0l4-32-20 9-6 23z"/><path fill="var(--wash)" d="M-14 0l-9-36 23 12 23-12-9 36z"/><path fill="var(--stone2)" d="M0-24l23-12-9 36H0z"/><path fill="var(--lit)" d="M-6 0v-14L0-18l6 4V0z"/>`
+};
+const eye=(x,y,r=2)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="#1b1b1b"/><circle cx="${x+.6}" cy="${y-.7}" r="${r*.35}" fill="#fff"/>`;
+const BEAST=[
+`<path d="M29 48v9M37 48v9M25 58h7M34 58h7" stroke="#5a4634" stroke-width="2"/><path fill="#6e5136" d="M52 40L66 45 51 48z"/><ellipse cx="35" cy="34" rx="20" ry="17" fill="#8a6846"/><path fill="#f3eadb" d="M17 40q14 16 30 6-14 2-22-14z"/><path fill="#e2572b" d="M15 28q0-16 16-16 9 0 11 8-4 16-16 22-10-3-11-14z"/><path fill="#6e5136" d="M36 28q16-3 20 14-14 5-20-14z"/><path fill="#8a6846" d="M21 14q8-8 17-1 4 5 1 9-6-9-18-8z"/><path fill="#3a3128" d="M17 21l-9 3 9 3z"/>${eye(26,20,2.4)}`,
+`<path fill="#5d4937" d="M6 52l-1-9 6-1-3-8 7 0-1-9 7 2 1-9 7 4 4-8 5 6 7-5 2 7 8-2 0 8 8 1-3 6 7 4-4 5 3 8z"/><path fill="#7d644a" d="M14 52q2-26 24-27 20 2 22 27z"/><path stroke="#c9b08c" stroke-width="2" stroke-linecap="round" d="M24 34l-4-5M34 30l-2-6M45 32l2-6M54 39l4-5M22 45l-5-3M33 41l-4-5M44 42l1-6M53 50l4-4"/><path fill="#dcc09a" d="M22 52q-1-13-9-13-4 6-11 10 1 4 8 4z"/><circle cx="3" cy="49" r="2.6" fill="#241c16"/>${eye(12,45,2)}<path fill="#a88762" d="M20 52h8v4h-8zM46 52h8v4h-8z"/>`,
+`<path fill="#d9652b" d="M46 55q20 2 20-16 0-10-8-13 2 12-6 16-8 3-9 13z"/><path fill="#fff" d="M58 26q9 4 8 14-7-3-8-14z"/><path fill="#d9652b" d="M22 56q-1-22 8-28l14 1q10 12 7 27z"/><path fill="#fff" d="M27 34q6 6 8 0l3 14q-6 6-10 0z"/><path fill="#d9652b" d="M14 6l10 7h12l10-7 1 17q-4 10-17 16-13-6-17-16z"/><path fill="#fff" d="M14 24q7 0 12 7l4 8q-12-5-16-15zM46 24q-7 0-12 7l-4 8q12-5 16-15z"/><path fill="#3b2418" d="M16 9l6 5-6 4zM44 9l-6 5 6 4zM22 52h9v5h-10zM38 52h9l1 5H37z"/><circle cx="30" cy="37" r="2.6" fill="#241c16"/>${eye(24,24,2.1)}${eye(36,24,2.1)}`,
+`<path fill="#9a7a56" d="M14 52q-4-10 6-16 12-10 28-5 16 5 14 20l-8 6H20z"/><path fill="#fff" d="M60 40q7 0 6 6-3 3-7 1z"/><path fill="#b08f69" d="M42 56q-6-16 8-17 12 2 11 13l-3 5z"/><path fill="#9a7a56" d="M22 25q-6-20 0-24 6 6 5 23zM15 26Q3 9 7 5q7 3 13 19z"/><path fill="#e8bfa4" d="M22 21q-3-12 0-16 3 5 2 16z"/><path fill="#2b221a" d="M20 5q1-4 2-4 3 2 3 6zM6 9Q6 5 7 5l4 3z"/><path fill="#9a7a56" d="M4 36q3-13 15-13 12 2 10 13-3 10-13 9-10 0-12-9z"/><path fill="#e9dcc6" d="M5 38q6-2 12 5-8 3-12-5zM16 54h16v4H14zM42 54h20v4H40z"/><circle cx="4.500" cy="36" r="1.800" fill="#3a2a20"/>${eye(14,31,2.3)}`,
+`<path fill="#c2502a" d="M40 56q24 0 24-22 0-20-15-21-11 1-10 11 8-4 11 4 2 9-7 14-9 5-9 14z"/><path fill="#de7a44" d="M46 50q12-4 12-17 0-12-8-14 10 12 2 23-6 5-6 8z"/><path fill="#c2502a" d="M18 56q-2-20 10-24 14 2 14 24z"/><path fill="#f6e6d2" d="M20 50q0-12 7-15 4 8 1 18z"/><path fill="#c2502a" d="M10 26q1-11 12-12 12 2 11 13-3 9-13 9-8 0-10-10z"/><path fill="#8f3517" d="M17 16l-1-12 7 10zM26 15l4-11 3 13z"/><path fill="#c2502a" d="M26 40q-8 0-12 4l1 4q8 0 12-3z"/><path fill="#7a4a21" d="M8 43q5-5 9 0l-2 7q-4 2-6-1z"/><path fill="#4f2f14" d="M7 43q5-6 11 0z"/><circle cx="10.500" cy="27" r="1.700" fill="#2b1a12"/><path fill="#a8421f" d="M16 53h18v5H14z"/>${eye(19,23,2.3)}`,
+`<path fill="#5a4531" d="M35 26Q24 8 2 9q-3 0-1 4l4 2-3 3 7 2-2 4 8 1-1 4 9 1 0 4 9 1zM35 26Q46 8 68 9q3 0 1 4l-4 2 3 3-7 2 2 4-8 1 1 4-9 1 0 4-9 1z"/><path fill="#7d634a" d="M35 27Q25 14 8 13q12 8 22 18zM35 27Q45 14 62 13q-12 8-22 18z"/><path fill="#fff" d="M28 42l-4 14 6-2 5 4 5-4 6 2-4-14z"/><path fill="#6a5340" d="M27 26q8-6 16 0l1 14q-9 9-18 0z"/><path fill="#d9c6a5" d="M28 21q1-9 7-9t7 9q-2 10-7 10t-7-10z"/><path fill="#f2b51d" d="M32 21q3-3 6 0l-3 10z"/><path stroke="#f2b51d" stroke-width="2.500" stroke-linecap="round" d="M31 43v5M39 43v5"/>${eye(31.5,19,1.6)}${eye(38.5,19,1.6)}`];
+const SHEEP=`<path stroke="#33302c" stroke-width="3.500" d="M22 44v12M30 46v10M44 46v10M52 44v12"/><path fill="#fff" stroke="#d8d4c8" stroke-width="1.500" d="M16 40q-8-4-4-12 0-9 10-8 5-8 14-4 9-5 14 3 11-1 11 9 5 8-4 13-5 7-13 3-8 5-14 0-9 4-14-4z"/><path fill="#33302c" d="M10 22q-8-1-9 9 1 10 9 11 8-2 8-11-1-8-8-9z"/><path fill="#33302c" d="M12 23l8-3 0 5z"/>${eye(7,30,1.8)}`;
+const beast=b=>`<svg viewBox="0 0 70 62" role="img" aria-label="${b<0?"Sheep":ANIMALS[b][0]}">${b<0?SHEEP:BEAST[b]}</svg>`;
+
+// ---------- helpers ----------
+const $=s=>document.querySelector(s), view=$("#view");
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const norm=s=>String(s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/&/g," and ").replace(/['’.]/g,"").replace(/[^a-z0-9]+/g," ").trim().replace(/^(the|a|an) /,"").replace(/^saint /,"st ");
+const plural=(n,w)=>n+" "+w+(n===1?"":"s");
+let toastT;const toast=t=>{const e=$("#toast");e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,4200)};
+const send=(t,ok)=>{if(navigator.share&&matchMedia("(pointer:coarse)").matches)navigator.share({text:t}).catch(e=>{if(e.name!=="AbortError")copy(t,ok)});else copy(t,ok)};
+const copy=(t,ok)=>{const p=navigator.clipboard?.writeText(t);p?p.then(()=>toast(ok),()=>toast("Copying was blocked. Select the text and copy it instead.")):toast("Copying isn't available here.")};
+// Journeys change at 8am in Belfast. Journey 1 was Tuesday 22 December 2026.
+const BASE=Date.UTC(2026,11,22)/864e5;
+function clock(){const p={};for(const x of new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",second:"numeric",hourCycle:"h23"}).formatToParts(new Date()))p[x.type]=+x.value;
+ const day=Date.UTC(p.year,p.month-1,p.day)/864e5-(p.hour<8?1:0);return{n:Math.max(1,day-BASE+1),left:((8-p.hour+24)%24||24)*3600-p.minute*60-p.second}}
+const dateOf=n=>new Date((BASE+n-1)*864e5), roadOf=n=>ROADS[dateOf(n).getUTCDay()];
+const until=s=>{const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}h ${m}m`:m?`${m}m`:"under a minute"};
+
+// ---------- saved state ----------
+const KEY="loanen1";let S={key:"",nick:"",leagues:[],games:{},big:0,slow:0,tip:0};
+const newKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
+function load(d){try{d=d||JSON.parse(localStorage.getItem(KEY)||"null")}catch{}if(d&&d.games)S={...S,...d};if(!/^[a-f0-9]{32}$/.test(S.key)){S.key=newKey();save()}document.documentElement.dataset.big=S.big}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}}
+let DAYS={}, N=1, uid=null, cur="home", tick=0;
+const game=n=>S.games[n], miles=g=>(g?.a||[]).reduce((t,x)=>t+(x&&x.b>=0?PTS[x.b]:0),0);
+
+// ---------- answers ----------
+function index(q){if(q._)return q._;const m=new Map,sur=new Map;
+ q.b.forEach((band,b)=>band.split(";").forEach(a=>{const v=a.trim().split("|");if(!v[0])return;const o={v:v[0],b};for(const k of v){const x=norm(k);if(x&&!m.has(x))m.set(x,o)}
+  if(q.p){const w=norm(v[0]).split(" ");if(w.length>1){const l=w.slice(1).join(" ");for(const s of new Set([l,w.at(-1)]))sur.set(s,[...(sur.get(s)||[]),o])}}}));
+ const n=new Map(Object.entries(q.n||{}).map(([k,v])=>[norm(k),v]));
+ return q._={m,sur,n}}
+function dist(a,b){if(Math.abs(a.length-b.length)>2)return 9;let p=[],c=Array.from({length:b.length+1},(_,i)=>i),pp;for(let i=1;i<=a.length;i++){pp=p;p=c;c=[i];for(let j=1;j<=b.length;j++){c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]));if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])c[j]=Math.min(c[j],pp[j-2]+1)}}return c[b.length]}
+function check(q,raw){const {m,sur,n}=index(q),t=norm(raw);if(!t)return{};
+ const strip=s=>q.x?s.split(" ").filter(w=>!q.x.includes(w)).join(" "):s;
+ const hit=m.get(t)||(strip(t)&&(m.get(strip(t))||(q._s??=new Map([...m].map(([k,v])=>[strip(k),v]))).get(strip(t))));
+ if(hit)return{hit};
+ if(n.has(t))return{why:n.get(t)};
+ const s=sur.get(t);if(s)return s.length===1?{hit:s[0]}:{why:"There's more than one of those. Add the first name."};
+ if(strip(t)&&n.has(strip(t)))return{why:n.get(strip(t))};
+ const near=[],u=strip(t)||t,max=u.length>7?2:u.length>3?1:0;
+ if(max){const seen=new Set;for(const pool of[m,new Map([...sur].filter(([,o])=>o.length===1).map(([k,o])=>[k,o[0]]))])for(const[k,o]of pool){const d=Math.min(dist(t,k),dist(u,strip(k)));if(d<=max&&k.length>3&&!seen.has(o.v)){seen.add(o.v);near.push([d,o])}}near.sort((a,b)=>a[0]-b[0])}
+ return near.length?{near:near.slice(0,3).map(x=>x[1])}:{}}
+
+// ---------- the scene ----------
+let R=null;
+function rnd(seed){return()=>(seed=(seed*16807)%2147483647)/2147483647}
+function curve(p){let d=`M${p[0]}`;for(let i=0;i<p.length-1;i++){const a=p[i-1]||p[i],b=p[i],c=p[i+1],e=p[i+2]||c;d+=`C${b[0]+(c[0]-a[0])/6} ${b[1]+(c[1]-a[1])/6} ${c[0]-(e[0]-b[0])/6} ${c[1]-(e[1]-b[1])/6} ${c}`}return d}
+function drawScene(){const box=$("#scene"),w=box.clientWidth,h=box.clientHeight;if(w<50||h<50)return;
+ const [name,kind,stops]=roadOf(N),r=rnd(N*7919+11),wide=w/h>1.15,k=Math.max(.72,Math.min(1.5,Math.min(w/480,h/430)));
+ const hz=h*(wide?.36:.3);
+ const hill=(y,amp,n)=>{const p=[[-20,y]];for(let i=1;i<n;i++)p.push([w*i/n,y+(r()-.5)*amp*2]);p.push([w+20,y+(r()-.5)*amp]);return p};
+ const fillHill=(p,c)=>`<path fill="${c}" d="${curve(p)}V${h+20}H-20z"/>`;
+ let o=`<defs><linearGradient id="sk" x2="0" y2="1"><stop stop-color="var(--sky1)"/><stop offset="1" stop-color="var(--sky2)"/></linearGradient></defs><rect width="${w}" height="${hz+h*.25}" fill="url(#sk)"/><circle cx="${w*.78}" cy="${hz*.45}" r="${24*k}" fill="var(--sun)"/>`;
+ for(let i=0;i<3;i++){const x=w*(.15+.33*i+r()*.1),y=hz*(.25+r()*.35);o+=`<path fill="var(--wash)" opacity=".55" d="M${x} ${y}q${10*k} ${-14*k} ${26*k} ${-6*k}q${14*k} ${-12*k} ${28*k} ${2*k}q${16*k} 0 ${14*k} ${8*k}H${x-6*k}z"/>`}
+ const peaks=kind==="mourne"?.62:kind==="moor"?.34:kind==="coast"?.3:.2;
+ const pk=[[-20,hz]];for(let i=1;i<7;i++)pk.push([w*i/7,hz-h*peaks*.4*(i%2?.5+r()*.5:.15+r()*.3)]);pk.push([w+20,hz]);o+=fillHill(pk,"var(--far)");
+ if(kind==="city"){for(let i=0;i<9;i++){const x=w*(.04+i*.035),z=(14+r()*26)*k;o+=`<path fill="var(--mid)" d="M${x} ${hz+6}v${-z}h${w*.028}v${z}z"/>`}for(const x of[.42,.49])o+=`<path fill="none" stroke="#f2b51d" stroke-width="${5*k}" d="M${w*x} ${hz+6}v${-42*k}h${26*k}v${42*k}M${w*x-12*k} ${hz-36*k}h${52*k}"/>`}
+ o+=fillHill(hill(hz+h*.02,h*.03,4),"var(--mid)");
+ if(kind==="coast"||kind==="lough"||kind==="city"){const y=hz+h*.035;o+=`<rect x="0" y="${y}" width="${w}" height="${h}" fill="var(--water)"/>`;for(let i=0;i<10;i++){const x=r()*w,yy=y+6+r()*h*.09;o+=`<path stroke="var(--wash)" opacity=".5" stroke-width="2" stroke-linecap="round" d="M${x} ${yy}h${12+r()*22}"/>`}
+  if(kind==="lough")for(let i=0;i<4;i++)o+=`<ellipse cx="${w*(.12+i*.25+r()*.08)}" cy="${y+h*(.03+r()*.05)}" rx="${(22+r()*20)*k}" ry="${6*k}" fill="var(--h3)"/>`}
+ const cols=["var(--h3)","var(--h2)","var(--h1)","var(--h2)","var(--h3)","var(--h4)"],L=6,top=hz+h*(kind==="coast"||kind==="lough"||kind==="city"?.13:.07);
+ for(let i=0;i<L;i++){const y=top+(h-top)*i/L*.98,p=hill(y,h*.022+i*2,3+i%3);o+=fillHill(p,cols[i]);
+  o+=`<path fill="none" stroke="var(--hedge)" stroke-width="${2+i*.5}" stroke-linecap="round" stroke-dasharray="${5+i} ${3+i*.4}" d="${curve(p)}"/>`;
+  for(let j=0;j<4;j++){const x=w*(j+.3+r()*.5)/4;o+=`<path fill="none" stroke="var(--hedge)" opacity=".75" stroke-width="${1.600+i*.4}" d="M${x} ${y+h*.03}q${(r()-.5)*40} ${h*.05} ${(r()-.5)*70} ${h*.14}"/>`}}
+ // the lane
+ const F=wide?[[.1,.82],[.2,.72],[.33,.84],[.5,.9],[.6,.7],[.44,.58],[.6,.5],[.8,.68],[.93,.6],[.86,.44]]:[[.14,.9],[.45,.9],[.8,.84],[.84,.73],[.5,.69],[.18,.63],[.2,.53],[.52,.5],[.8,.46],[.74,.38]];
+ const d=curve(F.map(([x,y])=>[+(x*w).toFixed(1),+(y*h).toFixed(1)])),rw=15*k;
+ // gorse, sheep and cottages, kept off the lane
+ const t=document.createElementNS("http://www.w3.org/2000/svg","path");t.setAttribute("d",d);const len=t.getTotalLength(),on=[];for(let i=0;i<=60;i++)on.push(t.getPointAtLength(len*i/60));
+ const clear=(x,y,g)=>on.every(p=>Math.hypot(p.x-x,(p.y-y)*1.3)>g);const bits=[];
+ for(let i=0;i<70;i++){const x=r()*w,y=top+h*.06+r()*(h-top),s=k*(.55+.6*(y-top)/(h-top));if(!clear(x,y,26*k))continue;const z=r();
+  bits.push([y,z<.62?`<g transform="translate(${x} ${y})scale(${s})"><path fill="var(--hedge)" d="M-13 2q-2-12 8-13 8-7 14 1 8 3 5 12z"/><g fill="#ffcf1f"><circle cx="-6" cy="-6" r="3"/><circle cx="1" cy="-10" r="3.200"/><circle cx="8" cy="-5" r="3"/><circle cx="0" cy="-3" r="2.500"/><circle cx="-9" cy="-1" r="2"/></g></g>`:z<.86?`<g transform="translate(${x} ${y})scale(${s*.38})translate(-35 -56)">${SHEEP}</g>`:`<g transform="translate(${x} ${y})scale(${s*.6})">${LM.house}</g>`])}
+ o+=bits.sort((a,b)=>a[0]-b[0]).map(b=>b[1]).join("");
+ o+=`<g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${d}" stroke="var(--edge)" stroke-width="${rw+5}"/><path id="lane" d="${d}" stroke="var(--road)" stroke-width="${rw}"/><path id="gone" d="${d}" stroke="var(--gone)" stroke-width="${rw*.6}" stroke-dasharray="${len}" stroke-dashoffset="${len}"/></g>`;
+ const small=w<560||h<360;
+ stops.forEach(([nm,spr],i)=>{const p=t.getPointAtLength(len*STOPS[i]/700),s=k*.92;o+=`<circle cx="${p.x}" cy="${p.y}" r="${rw*.5}" fill="var(--bg)" stroke="var(--ink)" stroke-width="3"/><g transform="translate(${p.x} ${p.y-rw*.9})scale(${s})">${LM[spr]}</g>`;
+  const tw=nm.length*6.9,x=Math.max(tw/2+8,Math.min(w-tw/2-8,p.x));o+=`<text class="lab" data-i="${i}" text-anchor="middle" x="${x}" y="${Math.min(h-7,p.y+23*k+15)}"${small?" visibility='hidden'":""}>${esc(nm)}</text>`});
+ o+=`<g id="me"><circle r="${23*k}" fill="var(--bg)" stroke="var(--ink)" stroke-width="3"/><g id="meb" transform="scale(${.5*k})translate(-35 -31)"></g></g>`;
+ box.innerHTML=`<svg class="land" viewBox="0 0 ${w} ${h}" aria-hidden="true">${o}</svg><div class="sign"><h2>${esc(name)}</h2><p id="far"></p></div>`;
+ R={len,k,small,lane:$("#lane"),at:null};travel(true)}
+let anim=0;
+function travel(jump){if(!R)return;const g=game(N),m=miles(g),st=roadOf(N)[2],last=(g?.a||[]).filter(x=>x&&x.b>=0).at(-1),i=STOPS.findLastIndex(s=>m>=s);
+ $("#meb").innerHTML=last?BEAST[last.b]:SHEEP;
+ $("#far").textContent=g?i===4?`${m} miles. The whole road.`:`${m} miles. Next: ${st[i+1][0]} at ${STOPS[i+1]}`:`Journey ${N}, starting at ${st[0][0]}`;
+ if(R.small)document.querySelectorAll(".lab").forEach(e=>e.setAttribute("visibility",+e.dataset.i===(g?Math.min(4,i+1):0)?"visible":"hidden"));
+ const to=R.len*m/700,from=jump||R.at==null?to:R.at;$("#gone").style.strokeDashoffset=R.len-to;
+ cancelAnimationFrame(anim);const t0=performance.now(),D=matchMedia("(prefers-reduced-motion:reduce)").matches||jump?1:1100;
+ const step=t=>{const f=Math.min(1,(t-t0)/D),e=f<.5?2*f*f:1-(2-2*f)**2/2,p=R.lane.getPointAtLength(from+(to-from)*e);$("#me")?.setAttribute("transform",`translate(${p.x} ${p.y})`);R.at=from+(to-from)*e;if(f<1)anim=requestAnimationFrame(step)};step(t0+(D===1?1:0))}
+
+// ---------- screens ----------
+function show(v){cur=v;document.body.classList.toggle("play",v==="play");clearInterval(tick);for(const x of["league","stats","how"])$("#n-"+x).setAttribute("aria-current",v===x);({home,play,results,league,stats,how})[v]();$("#side").scrollTop=0}
+const start=()=>{const g=game(N);show(g?.done?"results":g?"play":"home")};
+let ask=null;addEventListener("beforeinstallprompt",e=>{e.preventDefault();ask=e;if(cur==="home")home()});
+const app=()=>matchMedia("(display-mode:standalone)").matches||navigator.standalone===true, ios=/iPhone|iPad|iPod/.test(navigator.userAgent), phone=ios||/Android/.test(navigator.userAgent);
+const tip=()=>app()||!phone||S.tip?"":`<div class="tip"><h3>Put Loanen on your home screen</h3><p>${ios?"In Safari, tap the Share button, then Add to Home Screen.":ask?"It opens like any other app.":"In Chrome, tap the three dots, then Add to Home screen."} Do it before your first game, then play from the icon so your streak stays in one place.</p><div class="row">${ask?`<button id="t-add">Add it</button>`:""}<button id="t-no">Not now</button></div></div>`;
+function wireTip(){if($("#t-no"))$("#t-no").onclick=()=>{S.tip=1;save();$(".tip").remove()};if($("#t-add"))$("#t-add").onclick=()=>{ask?.prompt();ask=null}}
+function home(){const d=DAYS[N],[name,,st]=roadOf(N);
+ if(!d){view.innerHTML=`<h1>The next road isn't ready yet</h1><p>Today's questions haven't been written. Check back in a wee while.</p>`;return}
+ view.innerHTML=`<h1>Seven questions. One road.</h1><p>Every question has loads of right answers. Give one that hardly anybody else would think of, and you'll go further from ${esc(st[0][0])} to ${esc(st[4][0])}.</p>
+ <button class="go" id="b-go">Start today's journey</button><p class="soft small">25 seconds each. Wrong answers cost nothing.</p>
+ <div class="sp6">${ANIMALS.map((a,i)=>`<div>${beast(i)}<b>${a[0]}</b>${PTS[i]} miles</div>`).join("")}</div>
+ ${tip()}<p class="soft small">Journey ${N} is ${esc(name)}. A new road opens every day at 8am.</p>`;wireTip();
+ $("#b-go").onclick=()=>{S.games[N]={i:0,t0:Date.now(),a:[],done:false};save();travel(true);show("play")}}
+
+function play(){const g=game(N),q=DAYS[N]?.q[g.i];if(!q)return show("home");
+ if(g.a[g.i])return reveal();
+ g.tries??=[];const tr=g.tries[g.i]??=[];
+ view.innerHTML=`<div class="row sp soft"><span>${g.i+1} of 7 · ${SUBJECTS[q.s]}</span><b id="secs"></b></div><div class="bar" id="bar"><i></i></div><h2 class="q">${esc(q.q)}</h2><p class="soft">${esc(q.r)}</p>
+ <form class="ans" id="f"><input id="answer" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="Your answer" maxlength="60"><button>Send</button></form><div class="msg" id="msg"></div><div class="tries" id="tries"></div><button id="pass" style="align-self:flex-start">Skip this one</button>`;
+ const inp=$("#answer"),msg=$("#msg"),paint=()=>$("#tries").innerHTML=tr.map(t=>`<s>${esc(t)}</s>`).join("");paint();inp.focus({preventScroll:true});
+ const end=x=>{clearInterval(tick);g.a[g.i]=x;save();reveal(true)};
+ $("#f").onsubmit=e=>{e.preventDefault();const v=inp.value.trim();if(!v)return;const r=check(q,v);
+  if(r.hit)return end({v:r.hit.v,b:r.hit.b});
+  if(r.near){msg.innerHTML=`Did you mean <span class="row" style="display:inline-flex">${r.near.map((o,i)=>`<button type="button" data-i="${i}">${esc(o.v)}</button>`).join("")}</span>`;msg.querySelectorAll("button").forEach(b=>b.onclick=()=>end({v:r.near[b.dataset.i].v,b:r.near[b.dataset.i].b}));}
+  else msg.textContent=r.why||"Not on the list. Try another.";
+  if(!tr.some(t=>norm(t)===norm(v))&&tr.length<30){tr.push(v);save();paint()}
+  inp.select();inp.classList.remove("shake");void inp.offsetWidth;inp.classList.add("shake")};
+ $("#pass").onclick=()=>end({v:null,b:-1});
+ const t=()=>{if(S.slow){$("#secs").textContent="No timer";return}const left=SECS-(Date.now()-g.t0)/1000;if(left<=0)return end({v:null,b:-1});$("#secs").textContent=Math.ceil(left)+"s";$("#bar i").style.transform=`scaleX(${left/SECS})`;$("#bar").classList.toggle("low",left<6)};
+ t();if(!g.a[g.i])tick=setInterval(t,100)}
+
+function reveal(fresh){const g=game(N),x=g.a[g.i],last=g.i===6,before=miles(g)-(x.b>=0?PTS[x.b]:0),now=miles(g),st=roadOf(N)[2],pass=STOPS.findIndex((s,i)=>i&&s>before&&s<=now);
+ view.innerHTML=`<div class="soft">${g.i+1} of 7 · ${SUBJECTS[DAYS[N].q[g.i].s]}</div><h2>${esc(DAYS[N].q[g.i].q)}</h2><div class="spot">${beast(x.b)}<div>${x.b<0?`<h3>No answer this time</h3><p>You stay where you are.</p>`:`<div class="mi">+${PTS[x.b]} miles</div><h3>${esc(x.v)}</h3><p>${ANIMALS[x.b][0]}. ${ANIMALS[x.b][1]}</p>`}</div></div>${pass>0?`<p><b>You've reached ${esc(st[pass][0])}.</b></p>`:""}
+ <button class="go" id="next">${last?"See how far you got":"Next question"}</button>`;
+ if(fresh)travel();$("#next").focus({preventScroll:true});
+ $("#next").onclick=()=>{if(last){g.done=true;g.at=Date.now();save();push();show("results")}else{g.i++;g.t0=Date.now();save();play()}}}
+
+const shareText=()=>{const g=game(N);return`Loanen ${N}: ${roadOf(N)[0]}\n${miles(g)} miles\n${g.a.map(x=>x&&x.b>=0?EMO[x.b]:"➖").join("")}${GAME_URL?"\n"+GAME_URL:""}`};
+function results(){const g=game(N),m=miles(g),st=roadOf(N)[2],i=STOPS.findLastIndex(s=>m>=s),d=DAYS[N];
+ view.innerHTML=`<div><div class="total">${m} miles</div><p>${i===4?"The whole road. Take a bow.":i?`You made it past ${esc(st[i][0])}.`:`You're still in sight of ${esc(st[0][0])}.`} ${streak()>1?streak()+" days in a row.":""}</p></div>
+ <div class="beasts">${Array.from({length:7},(_,j)=>g.a[j]?.b>=0?beast(g.a[j].b):"<span>–</span>").join("")}</div>
+ <button class="go" id="share">Share your result</button><div class="row"><button id="tol">Compare with friends</button><span class="soft small" id="cd"></span></div>
+ <div>${g.a.map((x,j)=>{const q=d?.q[j],tr=[...new Set(g.tries?.[j]||[])].filter(t=>q&&!check(q,t).hit);return`<div class="res">${x?.b>=0?beast(x.b):`<span class="none soft">–</span>`}<div class="soft small">${esc(q?.q||SUBJECTS[j])}</div><span class="n">${x?.b>=0?PTS[x.b]:0} mi</span><div><b>${esc(x?.v||"No answer")}</b> <span class="soft small" data-c="${j}"></span></div><span></span>
+ ${tr.length?`<div class="tryrow row small"><span class="soft">Turned away:</span>${tr.map(t=>{const done=(g.ap||[]).includes(j+"|"+t);return`<span class="row" style="gap:6px"><s>${esc(t)}</s><button data-ap="${j}" data-t="${esc(t)}"${done?" disabled":""}>${done?"Sent":"That should count"}</button></span>`}).join("")}</div>`:""}
+ ${q?`<details><summary>Every answer that counted</summary>${q.b.map((b,k)=>`<div class="band">${beast(k)}<span>${esc(b.split(";").map(a=>a.trim().split("|")[0]).join(", "))}</span></div>`).join("")}</details>`:""}</div>`}).join("")}</div>`;
+ $("#share").onclick=()=>send(shareText(),"Copied. Paste it into the group chat.");$("#tol").onclick=()=>show("league");
+ view.querySelectorAll("[data-ap]").forEach(b=>b.onclick=()=>appeal(+b.dataset.ap,b.dataset.t,b));
+ const c=()=>{const x=clock();$("#cd").textContent=x.n>N&&DAYS[x.n]?"A new road is open":`Next road in ${until(x.left)}`;if(x.n>N&&DAYS[x.n]){N=x.n;drawScene();start()}};c();tick=setInterval(c,15000);
+ push().then(ok=>ok&&counts())}
+async function counts(){try{const n=N,c=await rpc("same",{p_key:S.key,p_n:n});if(cur!=="results"||n!==N||!c?.players)return;view.querySelectorAll("[data-c]").forEach(e=>{const j=+e.dataset.c,o=c.same?.[j]||0;if(game(N).a[j]?.v)e.textContent=o?`Also said by ${plural(o,"other player")}`:"Nobody else has said it yet"})}catch{}}
+async function appeal(j,t,b){const g=game(N);b.disabled=true;
+ try{await rpc("appeal",{p_key:S.key,p_n:N,p_q:j,p_answer:t});b.textContent="Sent";(g.ap??=[]).push(j+"|"+t);save();toast("Sent. If it's added, you'll get the miles.")}
+ catch{b.disabled=false;toast("That didn't send. Check your signal and try again.")}}
+// An appealed answer that has since been added gives its miles, for a week.
+function regrade(){let up=0;for(const n in S.games){const g=S.games[n];if(!g.done||!DAYS[n]||clock().n-n>7)continue;for(const k of g.ap||[]){const j=+k.split("|")[0],t=k.slice(k.indexOf("|")+1),h=check(DAYS[n].q[j],t).hit;if(h&&h.b>(g.a[j]?.b??-1)){up+=PTS[h.b]-(g.a[j]?.b>=0?PTS[g.a[j].b]:0);g.a[j]={v:h.v,b:h.b}}}}
+ if(up){save();push();toast(`An answer of yours now counts. That's ${up} more miles.`)}}
+
+// ---------- shared scores ----------
+let pushed="",pushing=null;
+const pack=()=>{const o={};for(const n of Object.keys(S.games).filter(n=>S.games[n].done))o[n]={m:miles(S.games[n]),a:S.games[n].a.map(x=>x&&x.b>=0?[x.v,x.b]:0)};return o};
+async function push(){if(pushing)await pushing;return pushing=(async()=>{const all=pack(),days=Object.fromEntries(Object.entries(all).slice(-40)),doc={p_nick:S.nick,p_leagues:S.leagues.map(l=>l.code),p_days:days},j=JSON.stringify(doc);if(j===pushed)return true;if(!Object.keys(all).length&&!S.leagues.length)return false;
+ try{uid=await rpc("save",{p_key:S.key,...doc});pushed=j;return true}catch{return false}})().finally(()=>pushing=null)}
+function merge(v){if(!v)return;S.nick||=v.nick||"";for(const n in v.days||{})if(!S.games[n]&&Array.isArray(v.days[n].a))S.games[n]={done:true,a:v.days[n].a.map(x=>x?{v:x[0],b:x[1]}:{v:null,b:-1})};for(const l of v.leagues||[])if(!S.leagues.some(x=>x.code===l.code))S.leagues.push(l);save()}
+
+let lgSel=null,span="today";
+function league(){const join=/^#join-([a-z0-9]{8,12})$/.exec(location.hash)?.[1]||"";
+ if(join&&!S.leagues.some(l=>l.code===join)||!S.leagues.length){return lgForm(join)}
+ lgSel=S.leagues.find(l=>l.code===(join||lgSel?.code))||S.leagues[0];
+ view.innerHTML=`<div class="row opt">${S.leagues.map(l=>`<button data-l="${esc(l.code)}" aria-pressed="${l===lgSel}">${esc(l.name)}</button>`).join("")}<button id="lnew">Join or start another</button></div><h1>${esc(lgSel.name)}</h1>
+ <div class="row tabs">${[["today","Today"],["week","This week"],["all","All time"]].map(([k,t])=>`<button data-s="${k}" aria-pressed="${span===k}">${t}</button>`).join("")}</div><div id="tab"><p class="soft">Fetching scores…</p></div>
+ <button class="go" id="inv">Invite friends</button><p class="soft small">League code: <b>${esc(lgSel.code)}</b></p><hr>
+ <button id="leave" style="align-self:flex-start">Leave this league</button>`;
+ view.querySelectorAll("[data-l]").forEach(b=>b.onclick=()=>{lgSel=S.leagues.find(l=>l.code===b.dataset.l);if(join)try{history.replaceState(null,"","#")}catch{}league()});
+ view.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{span=b.dataset.s;view.querySelectorAll("[data-s]").forEach(x=>x.setAttribute("aria-pressed",x===b));table()});
+ $("#lnew").onclick=()=>lgForm("");
+ $("#inv").onclick=()=>send(`Join my Loanen league, ${lgSel.name}: ${GAME_URL}#join-${lgSel.code}\nPlaying from your home screen? Go to Leagues and use the code ${lgSel.code}`,"Invite copied");
+ $("#leave").onclick=e=>{if(e.target.dataset.sure){S.leagues=S.leagues.filter(l=>l!==lgSel);lgSel=null;save();push();league()}else{e.target.dataset.sure=1;e.target.textContent="Press again to leave"}};
+ table()}
+let seq=0;
+async function table(){const my=++seq,code=lgSel.code,wk=n=>Math.floor((BASE+n-1+3)/7),nowN=clock().n;if(span==="today"&&!game(nowN)?.done){$("#tab").innerHTML=`<p>Today's scores open once you've finished today's journey.</p>`;return}
+ let l=null,sent=await push();try{l=await rpc("league",{p_code:code})}catch{}if(my!==seq||cur!=="league"||!$("#tab"))return;
+ const ppl=[{nick:S.nick||"You",days:pack(),me:1},...(l?.players||[]).filter(p=>p.id!==uid)];
+ const rows=ppl.map(p=>{let m=0,c=0;for(const n in p.days||{})if(span==="all"||(span==="today"?+n===nowN:wk(+n)===wk(nowN))){m+=+p.days[n].m||0;c++}return{p,m,c}}).filter(r=>r.c||r.p.me).sort((a,b)=>b.m-a.m);
+ $("#tab").innerHTML=`${l&&sent?"":`<p class="soft">Couldn't reach the shared scores just now. Yours is saved and will go up next time.</p>`}<table><thead><tr><th>Player</th>${span==="today"?"":"<th>Days</th>"}<th>Miles</th></tr></thead><tbody>${rows.map((r,i)=>{const a=span==="today"&&r.p.days[nowN]?.a;return`<tr><td><b>${i+1}. ${esc(r.p.nick||"Someone")}${r.p.me?" (you)":""}</b>${Array.isArray(a)?`<div class="small soft">${a.map(x=>x?esc(x[0]):"–").join(", ")}</div>`:""}</td>${span==="today"?"":`<td>${r.c}</td>`}<td>${r.m}</td></tr>`}).join("")}</tbody></table>${l&&rows.length<2?`<p class="soft small" style="margin-top:10px">Only you so far. Send the invite round.</p>`:""}`}
+function lgForm(code){view.innerHTML=`<h1>Play against your friends</h1><p>A league is a table of who went furthest today, this week and since the start.</p><label for="nick">Your nickname</label><input class="in" id="nick" maxlength="20" autocomplete="off" value="${esc(S.nick)}"><hr>
+ <h3>Join a league</h3><label for="code">League code</label><input class="in" id="code" maxlength="12" autocomplete="off" autocapitalize="off" value="${esc(code)}"><button class="go" id="jn">Join league</button><hr><h3>Start a league</h3><label for="lname">League name</label><input class="in" id="lname" maxlength="30" autocomplete="off"><button id="mk">Start league</button>${S.leagues.length?`<button id="bk">Back to my league</button>`:""}`;
+ const nick=()=>{const v=$("#nick").value.trim();if(!v){toast("Pick a nickname first.");$("#nick").focus();return false}S.nick=v;return true};
+ const fin=async l=>{if(!S.leagues.some(x=>x.code===l.code))S.leagues.push(l);lgSel=l;save();const ok=await push();show("league");if(!ok)toast("You're in. Your scores will go up when you're back online.")};
+ $("#jn").onclick=async()=>{const c=$("#code").value.trim().toLowerCase();if(!nick())return;if(!/^[a-z0-9]{8,12}$/.test(c))return toast("That code doesn't look right.");let l;try{l=await rpc("league",{p_code:c})}catch{return toast("Couldn't reach the leagues. Try again in a minute.")}if(!l)return toast("There's no league with that code.");fin({code:c,name:String(l.name).slice(0,30)})};
+ $("#mk").onclick=async()=>{const name=$("#lname").value.trim();if(!nick())return;if(!name)return toast("Give the league a name.");const c=Array.from(crypto.getRandomValues(new Uint8Array(9)),x=>"abcdefghjkmnpqrstuvwxyz23456789"[x%31]).join("");try{await rpc("league_new",{p_code:c,p_name:name})}catch{return toast("Couldn't start the league. Try again in a minute.")}fin({code:c,name})};
+ if($("#bk"))$("#bk").onclick=()=>{try{history.replaceState(null,"","#")}catch{}show("league")}}
+
+function streak(best){const d=Object.keys(S.games).filter(n=>S.games[n].done).map(Number).sort((a,b)=>a-b);if(best){let b=0,c=0;d.forEach((n,i)=>{c=d[i-1]===n-1?c+1:1;b=Math.max(b,c)});return b}let n=clock().n,c=0;if(!S.games[n]?.done)n--;while(S.games[n]?.done){c++;n--}return c}
+function stats(){const g=Object.values(S.games).filter(x=>x.done),ms=g.map(miles),t=PTS.map((_,b)=>g.reduce((s,x)=>s+x.a.filter(a=>a&&a.b===b).length,0)),mx=Math.max(1,...t);
+ view.innerHTML=`<h1>Your travels</h1>${g.length?"":"<p>Finish a journey and your record starts here.</p>"}<div class="nums"><div><b>${streak()}</b>day streak</div><div><b>${streak(true)}</b>best streak</div><div><b>${g.length}</b>journeys finished</div><div><b>${g.length?Math.round(ms.reduce((a,b)=>a+b,0)/g.length):0}</b>miles on average</div><div><b>${Math.max(0,...ms)}</b>furthest in a day</div><div><b>${ms.reduce((a,b)=>a+b,0)}</b>miles in all</div></div>
+ <h2>Animals spotted</h2>${t.map((c,b)=>`<div class="tally">${beast(b)}<div class="t" style="width:${c/mx*100}%"></div><b>${c}</b></div>`).join("")}<hr><button id="back">Back to the road</button>`;$("#back").onclick=start}
+function how(){view.innerHTML=`<h1>How to play</h1><p>Each question asks for one thing out of many. Type any right answer. Your first right one is the one you keep, so think before you send the obvious one.</p>
+ <div class="sp6">${ANIMALS.map((a,i)=>`<div>${beast(i)}<b>${a[0]}</b>${PTS[i]} miles</div>`).join("")}</div>
+ <ul><li>You get 25 seconds a question, and as many wrong goes as you like.</li><li>Spelling doesn't have to be perfect. A near miss brings up "Did you mean".</li><li>A surname will do if only one person on the list has it.</li><li>Rarity is an estimate of how many people would say it, set before the day starts.</li><li>If an answer is turned away and you think it's right, press "That should count" on your results.</li><li>Everyone gets the same questions. A new road opens at 8am.</li></ul>
+ <h2>Settings</h2><div class="row opt"><button id="s-big" aria-pressed="${!!S.big}">Larger text</button><button id="s-slow" aria-pressed="${!!S.slow}">Play without the timer</button></div>
+ <h3>Move to another phone</h3><p class="soft small">Copy your player code here, then paste it in on the other phone or in the home screen version. Keep it to yourself: whoever has it plays as you.</p><button id="k-copy">Copy my player code</button><form class="ans" id="k-form"><input id="k-in" aria-label="Player code" placeholder="Paste a player code" autocomplete="off" autocapitalize="off" maxlength="40"><button>Use it</button></form>
+ <p class="soft small">Your games are saved in this browser. Your miles and answers are also kept in the game's own database. People in your leagues see them with your nickname; everyone else only sees how many players gave each answer.</p>
+ <p class="soft small">Loanen is an Ulster-Scots word for a country lane. This is a fan-made game inspired by Boreen, the daily trivia game from Ireland. It isn't connected to Boreen.</p><button id="back">Back to the road</button>`;
+ $("#back").onclick=start;$("#k-copy").onclick=async()=>{await push();copy(S.key,"Player code copied")};
+ $("#k-form").onsubmit=async e=>{e.preventDefault();const k=$("#k-in").value.trim().toLowerCase();if(!/^[a-f0-9]{32}$/.test(k))return toast("That isn't a player code.");let v;try{v=await rpc("load",{p_key:k})}catch{return toast("Couldn't reach the server. Try again in a minute.")}if(!v)return toast("No player has that code.");S.key=k;S.nick=v.nick||S.nick;pushed="";merge(v);await push();travel(true);toast("Welcome back"+(S.nick?", "+S.nick:"")+".");show("stats")};
+ $("#s-big").onclick=()=>{S.big=S.big?0:1;save();document.documentElement.dataset.big=S.big;how()};$("#s-slow").onclick=()=>{S.slow=S.slow?0:1;const g=game(N);if(g&&!g.done&&!g.a[g.i])g.t0=Date.now();save();how()}}
+
+// ---------- boot ----------
+$("#logo").onclick=start;for(const x of["league","stats","how"])$("#n-"+x).onclick=()=>show(x);
+const ro=new ResizeObserver(()=>{clearTimeout(ro.t);ro.t=setTimeout(drawScene,80)});
+addEventListener("hashchange",()=>{if(/^#join-/.test(location.hash))show("league")});
+const ok=d=>d&&Number.isInteger(d.n)&&Array.isArray(d.q)&&d.q.length===7&&d.q.every(q=>Array.isArray(q.b)&&q.b.length===6&&q.q&&SUBJECTS[q.s]);
+async function boot(){load();N=clock().n;ro.observe($("#scene"));
+ try{for(const d of await(await fetch("days.json",{cache:"no-cache"})).json())if(ok(d))DAYS[d.n]=d}catch{}
+ drawScene();/^#join-/.test(location.hash)?show("league"):start();
+ try{const v=await rpc("load",{p_key:S.key});const had=!!game(N);merge(v);if(!had&&game(N)?.done){travel(true);if(cur==="home")start()}}catch{}
+ regrade();push()}
+// Coming back to the app the next morning: fetch the new road.
+document.addEventListener("visibilitychange",async()=>{if(document.hidden)return;const n=clock().n;if(n===N||cur==="play")return;try{for(const d of await(await fetch("days.json",{cache:"no-cache"})).json())if(ok(d))DAYS[d.n]=d}catch{}if(DAYS[n]&&cur!=="play"){N=n;drawScene();if(cur==="home"||cur==="results")start()}});
+boot()
+}
