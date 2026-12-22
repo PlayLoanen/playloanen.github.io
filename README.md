@@ -1,5 +1,5 @@
 # Loanen
-A daily Northern Ireland quiz for friends: https://kristianbell100.github.io/loanen/
+A daily Northern Ireland quiz for friends: https://playloanen.github.io/
 
 - `index.html`, `game.js`: the game
 - `days.json`: the questions, one journey a day from 22 December 2026 (spoilers!)

@@ -1,6 +1,6 @@
 {
 // ---------- constants ----------
-const GAME_URL = "https://kristianbell100.github.io/loanen/";
+const GAME_URL = "https://playloanen.github.io/";
 // The publishable key is meant to be public: it can only call the functions in setup.sql.
 const API = "https://xwglwqsqbpdeezuzuxow.supabase.co/rest/v1/rpc/loanen_", API_KEY = "sb_publishable_E-mW1Vld07czaDH5BvirSw_OxPhaRHu";
 async function rpc(fn,args={}){const r=await fetch(API+fn,{method:"POST",headers:{apikey:API_KEY,"Content-Type":"application/json"},body:JSON.stringify(args),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error((await r.json().catch(()=>({}))).message||r.status);return r.status===204?null:r.json()}
