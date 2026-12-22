@@ -1,6 +1,7 @@
-// Checks every journey in days.json. Exits with an error if anything is wrong.
+// Checks every journey in archive.json (old ones) and days.json (the last two weeks and what's coming). Exits with an error if anything is wrong.
 import fs from 'fs';
-const days=JSON.parse(fs.readFileSync(new URL('../days.json',import.meta.url)));let bad=0;const err=(...a)=>{bad++;console.error(...a)};
+const read=f=>JSON.parse(fs.readFileSync(new URL('../'+f,import.meta.url)));
+const days=[...read('archive.json'),...read('days.json')];let bad=0;const err=(...a)=>{bad++;console.error(...a)};
 const norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/&/g,' and ').replace(/['’.]/g,'').replace(/[^a-z0-9]+/g,' ').trim().replace(/^(the|a|an) /,'').replace(/^saint /,'st ');
 const asked=new Map;
 days.forEach((d,k)=>{if(d.n!==k+1)err('journey out of order at',k+1);if(d.date!==new Date(Date.UTC(2026,11,21+d.n)).toISOString().slice(0,10))err(d.n,'wrong date');if(d.q?.length!==7)return err(d.n,'needs 7 questions');
