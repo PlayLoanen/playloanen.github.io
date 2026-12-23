@@ -1,9 +1,13 @@
 {
+// Older phones lack these.
+if(!Array.prototype.findLastIndex)Object.defineProperty(Array.prototype,"findLastIndex",{value(f){for(let i=this.length-1;i>=0;i--)if(f(this[i],i,this))return i;return-1}});
+if(!Array.prototype.at)Object.defineProperty(Array.prototype,"at",{value(i){return this[i<0?this.length+i:i]}});
 // ---------- constants ----------
 const GAME_URL = "https://playloanen.github.io/";
 // The publishable key is meant to be public: it can only call the functions in setup.sql.
 const API = "https://xwglwqsqbpdeezuzuxow.supabase.co/rest/v1/rpc/loanen_", API_KEY = "sb_publishable_E-mW1Vld07czaDH5BvirSw_OxPhaRHu";
-async function rpc(fn,args={}){const r=await fetch(API+fn,{method:"POST",headers:{apikey:API_KEY,"Content-Type":"application/json"},body:JSON.stringify(args),signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error((await r.json().catch(()=>({}))).message||r.status);return r.status===204?null:r.json()}
+async function rpc(fn,args={}){const ac=new AbortController,to=setTimeout(()=>ac.abort(),10000);
+ try{const r=await fetch(API+fn,{method:"POST",headers:{apikey:API_KEY,"Content-Type":"application/json"},body:JSON.stringify(args),signal:ac.signal});if(!r.ok){const e=Error((await r.json().catch(()=>({}))).message||r.status);e.refused=true;throw e}return r.status===204?null:await r.json()}finally{clearTimeout(to)}}
 const SUBJECTS = ["NI life","Geography","Music & screen","History","Sport","Words & culture","General knowledge"];
 const PTS = [5,15,30,50,80,120], ROAD = 840, SECS = 25, EMO = ["🐦","🦡","🦭","🦦","🐧","🦌"];
 // The score database was set up with these weights and uses them only to check that a day adds up.
@@ -61,7 +65,11 @@ const norm=s=>String(s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerC
 const plural=(n,w)=>n+" "+w+(n===1?"":"s");
 let toastT;const toast=t=>{const e=$("#toast");e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,4200)};
 const send=(t,ok)=>{if(navigator.share&&matchMedia("(pointer:coarse)").matches)navigator.share({text:t}).catch(e=>{if(e.name!=="AbortError")copy(t,ok)});else copy(t,ok)};
-const copy=(t,ok)=>{const p=navigator.clipboard?.writeText(t);p?p.then(()=>toast(ok),()=>toast("Copying was blocked. Select the text and copy it instead.")):toast("Copying isn't available here.")};
+// Copy, or failing that show the words so they can be copied by hand.
+const copy=(t,ok)=>{const byHand=()=>{$("#hand")?.remove();const d=document.createElement("div");d.id="hand";d.innerHTML=`<p>Press and hold to copy this:</p><textarea class="in" id="hand-t" rows="5" readonly></textarea><button id="hand-x">Close</button>`;document.body.append(d);$("#hand-t").value=t;$("#hand-t").select();$("#hand-x").onclick=()=>d.remove()};
+ try{const p=navigator.clipboard?.writeText(t);p?p.then(()=>toast(ok),byHand):byHand()}catch{byHand()}};
+// Names people type: no control characters or half emoji, which the database refuses.
+const clean=(v,n)=>[...String(v).replace(/[\p{Cc}\p{Cs}]/gu,"").trim()].slice(0,n).join("").trim();
 // Journeys change at 8am in Belfast. Journey 1 was Tuesday 22 December 2026.
 const BASE=Date.UTC(2026,11,22)/864e5;
 function clock(){const p={};for(const x of new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/London",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",second:"numeric",hourCycle:"h23"}).formatToParts(new Date()))p[x.type]=+x.value;
@@ -70,11 +78,13 @@ const dateOf=n=>new Date((BASE+n-1)*864e5), roadOf=n=>ROADS[dateOf(n).getUTCDay(
 const until=s=>{const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?`${h}h ${m}m`:m?`${m}m`:"under a minute"};
 
 // ---------- saved state ----------
-const KEY="loanen1";let S={key:"",nick:"",leagues:[],games:{},big:0,slow:0,tip:0};
+const KEY="loanen1";let S={key:"",nick:"",leagues:[],games:{},big:0,slow:0,tip:0,inv:"",left:[],uid:null};
 const newKey=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");
-function load(d){try{d=d||JSON.parse(localStorage.getItem(KEY)||"null")}catch{}if(d&&d.games)S={...S,...d};if(!/^[a-f0-9]{32}$/.test(S.key)){S.key=newKey();save()}document.documentElement.dataset.big=S.big}
+function load(d){try{d=d||JSON.parse(localStorage.getItem(KEY)||"null")}catch{}if(d&&d.games)S={...S,...d};for(const g of Object.values(S.games))if(!g.done&&Array.isArray(g.a)&&[0,1,2,3,4,5,6].every(i=>g.a[i]))g.done=true;if(!/^[a-f0-9]{32}$/.test(S.key)){S.key=newKey();save()}document.documentElement.dataset.big=S.big}
+const ok=d=>d&&Number.isInteger(d.n)&&Array.isArray(d.q)&&d.q.length===7&&d.q.every(q=>Array.isArray(q.b)&&q.b.length===6&&q.q&&SUBJECTS[q.s]);
+async function getDays(){try{const r=await fetch("days.json",{cache:"no-cache"});if(!r.ok)throw 0;for(const d of await r.json())if(ok(d))DAYS[d.n]=d;offline=false}catch{offline=true}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}}
-let DAYS={}, N=1, uid=null, cur="home", tick=0;
+let DAYS={}, N=1, cur="home", tick=0, offline=false;
 const game=n=>S.games[n], miles=g=>(g?.a||[]).reduce((t,x)=>t+(x&&x.b>=0?PTS[x.b]:0),0);
 
 // ---------- answers ----------
@@ -89,7 +99,7 @@ function check(q,raw){const {m,sur,n}=index(q),t=norm(raw);if(!t)return{};
  const hit=m.get(t)||(strip(t)&&(m.get(strip(t))||(q._s??=new Map([...m].map(([k,v])=>[strip(k),v]))).get(strip(t))));
  if(hit)return{hit};
  if(n.has(t))return{why:n.get(t)};
- const s=sur.get(t);if(s)return s.length===1?{hit:s[0]}:{why:"There's more than one of those. Add the first name."};
+ const s=sur.get(t);if(s)return s.length===1?{hit:s[0]}:{many:true,why:"There's more than one of those. Add the first name."};
  if(strip(t)&&n.has(strip(t)))return{why:n.get(strip(t))};
  const near=[],u=strip(t)||t,max=u.length>7?2:u.length>3?1:0;
  if(max){const seen=new Set;for(const pool of[m,new Map([...sur].filter(([,o])=>o.length===1).map(([k,o])=>[k,o[0]]))])for(const[k,o]of pool){const d=Math.min(dist(t,k),dist(u,strip(k)));if(d<=max&&k.length>3&&!seen.has(o.v)){seen.add(o.v);near.push([d,o])}}near.sort((a,b)=>a[0]-b[0])}
@@ -191,125 +201,152 @@ function travel(jump){if(!R)return;const g=game(N),m=miles(g),st=roadOf(N)[2],ST
  const step=t=>{const f=Math.min(1,(t-t0)/D),e=f<.5?2*f*f:1-(2-2*f)**2/2,p=R.lane.getPointAtLength(from+(to-from)*e);$("#me")?.setAttribute("transform",`translate(${p.x} ${p.y})`);R.at=from+(to-from)*e;if(f<1)anim=requestAnimationFrame(step)};step(t0+(D===1?1:0))}
 
 // ---------- screens ----------
-function show(v){cur=v;document.body.classList.toggle("play",v==="play");clearInterval(tick);for(const x of["league","stats","how"])$("#n-"+x).setAttribute("aria-current",v===x);({home,play,results,league,stats,how})[v]();$("#side").scrollTop=0}
+const INFO=["league","stats","how"];
+function show(v,back){const was=cur;cur=v;document.body.classList.toggle("play",v==="play");document.body.classList.remove("asking");clearInterval(tick);$("#hand")?.remove();
+ // The phone's back button returns to the game from Leagues, Stats and Rules
+ try{if(INFO.includes(v)){if(!back)history[INFO.includes(was)&&history.state?.v?"replaceState":"pushState"]({v},"")}else if(history.state?.v)history.replaceState(null,"")}catch{}
+ for(const x of INFO)$("#n-"+x).setAttribute("aria-current",v===x);$("#n-play").setAttribute("aria-current",!INFO.includes(v));$("#n-play").textContent=game(N)?.done?"Today":"Play";
+ ({home,play,results,league,stats,how})[v]();$("#side").scrollTop=0}
 const start=()=>{const g=game(N);show(g?.done?"results":g?"play":"home")};
+// A way back to the game from every other screen
+const playBtn=()=>{const g=game(N);return g?.done?`<button data-play>Back to today's results</button>`:`<button class="go" data-play>${g?"Carry on with today's journey":"Play today's journey"}</button>`};
+const wirePlay=()=>view.querySelectorAll("[data-play]").forEach(b=>b.onclick=start);
+// A new road opens at 8am: move on to it, unless a game is being played
+async function roll(){const n=clock().n;if(n===N||cur==="play")return;await getDays();if(cur==="play"||clock().n===N)return;N=clock().n;drawScene();regrade();if(cur==="home"||cur==="results")start();else $("#n-play").textContent=game(N)?.done?"Today":"Play"}
 let ask=null;addEventListener("beforeinstallprompt",e=>{e.preventDefault();ask=e;if(cur==="home")home()});
 const app=()=>matchMedia("(display-mode:standalone)").matches||navigator.standalone===true, ios=/iPhone|iPad|iPod/.test(navigator.userAgent), phone=ios||/Android/.test(navigator.userAgent);
 const tip=()=>app()||!phone||S.tip?"":`<div class="tip"><h3>Put Loanen on your home screen</h3><p>${ios?"In Safari, tap the Share button, then Add to Home Screen.":ask?"It opens like any other app.":"In Chrome, tap the three dots, then Add to Home screen."} Do it before your first game, then play from the icon so your streak stays in one place.</p><div class="row">${ask?`<button id="t-add">Add it</button>`:""}<button id="t-no">Not now</button></div></div>`;
 function wireTip(){if($("#t-no"))$("#t-no").onclick=()=>{S.tip=1;save();$(".tip").remove()};if($("#t-add"))$("#t-add").onclick=()=>{ask?.prompt();ask=null}}
 function home(){const d=DAYS[N],[name,,st]=roadOf(N);
- if(!d){view.innerHTML=`<h1>The next road isn't ready yet</h1><p>Today's questions haven't been written. Check back in a wee while.</p>`;return}
+ if(!d){view.innerHTML=(offline?`<h1>Can't reach the road</h1><p>Loanen couldn't load today's questions. Check your signal and try again.</p>`:`<h1>The next road isn't ready yet</h1><p>Today's questions haven't been written. Check back in a wee while.</p>`)+`<button class="go" id="retry">Try again</button>`;$("#retry").onclick=async e=>{e.target.disabled=true;await getDays();if(cur==="home")start()};return}
  view.innerHTML=`<h1>Seven questions. One road.</h1><p>The obvious answer gets you down the road a bit. The one nobody else thinks of gets you a lot further, all the way from ${esc(st[0][0])} to ${esc(st.at(-1)[0])}.</p>
  <button class="go" id="b-go">Start today's journey</button><p class="soft small">25 seconds each. Guess as often as you like.</p>
  <div class="sp6">${ANIMALS.map((a,i)=>`<div class="r${i}">${beast(i)}<b>${a[0]}</b>${PTS[i]} miles</div>`).join("")}</div>
  ${tip()}<p class="soft small">Journey ${N} is ${esc(name)}. A new road opens every day at 8am. Tap things along the road to see what they are.</p>`;wireTip();
- $("#b-go").onclick=()=>{S.games[N]={i:0,t0:Date.now(),a:[],done:false};save();travel(true);show("play")}}
+ $("#b-go").onclick=async()=>{if(clock().n!==N)return roll();if(game(N))return start();S.games[N]={i:0,t0:Date.now(),a:[],done:false};save();travel(true);show("play")}}
 
 function play(){const g=game(N),q=DAYS[N]?.q[g.i];if(!q)return show("home");
- if(g.a[g.i])return reveal();
+ if(g.a[g.i])return reveal();document.body.classList.add("asking");
  g.tries??=[];const tr=g.tries[g.i]??=[];
- view.innerHTML=`<div class="row sp soft"><span>${g.i+1} of 7 · ${SUBJECTS[q.s]}</span><b id="secs"></b></div><div class="bar" id="bar"><i></i></div><h2 class="q">${esc(q.q)}</h2><p class="soft">${esc(q.r)}</p>
- <form class="ans" id="f"><input id="answer" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="Your answer" maxlength="60"><button>Send</button></form><div class="msg" id="msg"></div><div class="tries" id="tries"></div><button id="pass" style="align-self:flex-start">Skip this one</button>`;
+ view.innerHTML=`<div class="row sp soft"><span>${g.i+1} of 7 · ${SUBJECTS[q.s]}</span><b id="secs"></b></div><div class="bar" id="bar"${S.slow?" hidden":""}><i></i></div><h2 class="q">${esc(q.q)}</h2><p class="soft">${esc(q.r)}</p>
+ <form class="ans" id="f"><input id="answer" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="Your answer" maxlength="60"><button>Send</button></form><div class="msg" id="msg" aria-live="polite"></div><div class="tries" id="tries"></div><button id="pass" style="align-self:flex-start">Skip this one</button>`;
  const inp=$("#answer"),msg=$("#msg"),paint=()=>$("#tries").innerHTML=tr.map(t=>`<s>${esc(t)}</s>`).join("");paint();inp.focus({preventScroll:true});
- const end=x=>{clearInterval(tick);g.a[g.i]=x;save();reveal(true)};
- $("#f").onsubmit=e=>{e.preventDefault();const v=inp.value.trim();if(!v)return;const r=check(q,v);
+ const end=x=>{if(g.a[g.i])return;clearInterval(tick);g.a[g.i]=x;if(g.i===6){g.done=true;g.at=Date.now()}save();if(g.done)push();reveal(true)};
+ $("#f").onsubmit=e=>{e.preventDefault();const v=inp.value.trim();if(!norm(v))return;const r=check(q,v);
   if(r.hit)return end({v:r.hit.v,b:r.hit.b});
   if(r.near){msg.innerHTML=`Did you mean <span class="row" style="display:inline-flex">${r.near.map((o,i)=>`<button type="button" data-i="${i}">${esc(o.v)}</button>`).join("")}</span>`;msg.querySelectorAll("button").forEach(b=>b.onclick=()=>end({v:r.near[b.dataset.i].v,b:r.near[b.dataset.i].b}));}
   else msg.textContent=r.why||"Not on the list. Try another.";
   if(!tr.some(t=>norm(t)===norm(v))&&tr.length<30){tr.push(v);save();paint()}
   inp.select();inp.classList.remove("shake");void inp.offsetWidth;inp.classList.add("shake")};
  $("#pass").onclick=()=>end({v:null,b:-1});
- const t=()=>{if(S.slow){$("#secs").textContent="No timer";return}const left=SECS-(Date.now()-g.t0)/1000;if(left<=0)return end({v:null,b:-1});$("#secs").textContent=Math.ceil(left)+"s";$("#bar i").style.transform=`scaleX(${left/SECS})`;$("#bar").classList.toggle("low",left<6)};
+ const t=()=>{if(S.slow){$("#secs").textContent="No timer";return}const left=Math.min(SECS,SECS-(Date.now()-g.t0)/1000);if(left<=0){const h=left>-2&&check(q,inp.value).hit;return end(h?{v:h.v,b:h.b}:{v:null,b:-1})}$("#secs").textContent=Math.ceil(left)+"s";$("#bar i").style.transform=`scaleX(${left/SECS})`;$("#bar").classList.toggle("low",left<6)};
  t();if(!g.a[g.i])tick=setInterval(t,100)}
 
 const confetti=()=>`<div class="conf" aria-hidden="true">${Array.from({length:26},(_,i)=>`<i style="left:${(i*37)%100}%;background:${["#ffcf1f","#d8432f","#3f9ec0","#5fa33f","#b06fc4"][i%5]};animation-delay:${(i%9)*70}ms"></i>`).join("")}</div>`;
-function reveal(fresh){const g=game(N),x=g.a[g.i],last=g.i===6,before=miles(g)-(x.b>=0?PTS[x.b]:0),now=miles(g),st=roadOf(N)[2],pass=stopsOf(st).findLastIndex((s,i)=>i&&s>before&&s<=now);
+function reveal(fresh){document.body.classList.remove("asking");const g=game(N),x=g.a[g.i],last=g.i===6,before=miles(g)-(x.b>=0?PTS[x.b]:0),now=miles(g),st=roadOf(N)[2],pass=stopsOf(st).findLastIndex((s,i)=>i&&s>before&&s<=now);
  view.innerHTML=`<div class="soft">${g.i+1} of 7 · ${SUBJECTS[DAYS[N].q[g.i].s]}</div><h2>${esc(DAYS[N].q[g.i].q)}</h2><div class="spot r${x.b}">${x.b>3?confetti():""}${beast(x.b)}<div>${x.b<0?`<h3>No answer this time</h3><p>You stay where you are.</p>`:`<div class="mi">+<span id="up">${PTS[x.b]}</span> miles</div><h3>${esc(x.v)}</h3><p>${ANIMALS[x.b][0]}. ${ANIMALS[x.b][1]}</p>`}</div></div>${pass>0?`<p><b>You've reached ${esc(st[pass][0])}.</b></p>`:""}
  <button class="go" id="next">${last?"See how far you got":"Next question"}</button>`;
  if(fresh){travel();if(x.b>=0&&!matchMedia("(prefers-reduced-motion:reduce)").matches){const t0=performance.now(),f=t=>{const e=$("#up");if(!e)return;const p=Math.min(1,Math.max(0,(t-t0)/700));e.textContent=Math.round(PTS[x.b]*p);if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)}}$("#next").focus({preventScroll:true});
- $("#next").onclick=()=>{if(last){g.done=true;g.at=Date.now();save();push();show("results")}else{g.i++;g.t0=Date.now();save();play()}}}
+ const seen=Date.now();$("#next").onclick=()=>{if(fresh&&Date.now()-seen<350)return;if(last){if(!g.done){g.done=true;save();push()}show("results")}else{g.i++;g.t0=Date.now();save();play()}}}
 
 const shareText=()=>{const g=game(N);return`Loanen ${N}: ${roadOf(N)[0]}\n${miles(g)} miles\n${g.a.map(x=>x&&x.b>=0?EMO[x.b]:"➖").join("")}${GAME_URL?"\n"+GAME_URL:""}`};
 function results(){const g=game(N),m=miles(g),st=roadOf(N)[2],i=stopsOf(st).findLastIndex(s=>m>=s),d=DAYS[N];
  view.innerHTML=`<div><div class="total">${m} miles</div><p>${i===st.length-1?"The whole road. Take a bow.":i?`You made it past ${esc(st[i][0])}.`:`You're still in sight of ${esc(st[0][0])}.`} ${streak()>1?streak()+" days in a row.":""}</p></div>
  <div class="beasts">${Array.from({length:7},(_,j)=>g.a[j]?.b>=0?beast(g.a[j].b):"<span>–</span>").join("")}</div>
- <button class="go" id="share">Share your result</button><div class="row"><button id="tol">Compare with friends</button><span class="soft small" id="cd"></span></div>
- <div>${g.a.map((x,j)=>{const q=d?.q[j],tr=[...new Set(g.tries?.[j]||[])].filter(t=>q&&!check(q,t).hit);return`<div class="res">${x?.b>=0?beast(x.b):`<span class="none soft">–</span>`}<div class="soft small">${esc(q?.q||SUBJECTS[j])}</div><span class="n">${x?.b>=0?PTS[x.b]:0} mi</span><div><b>${esc(x?.v||"No answer")}</b> <span class="soft small" data-c="${j}"></span></div><span></span>
+ <div id="fresh"></div><button class="go" id="share">Share your result</button><div class="row"><button id="tol">Compare with friends</button><span class="soft small" id="cd"></span></div>
+ <div>${g.a.map((x,j)=>{const q=d?.q[j],tr=[...new Set(g.tries?.[j]||[])].filter(t=>{if(!q)return false;const c=check(q,t);return!c.hit&&!c.many&&!c.near?.some(o=>o.v===x?.v)});return`<div class="res">${x?.b>=0?beast(x.b):`<span class="none soft">–</span>`}<div class="soft small">${esc(q?.q||SUBJECTS[j])}</div><span class="n">${x?.b>=0?PTS[x.b]:0} mi</span><div><b>${esc(x?.v||"No answer")}</b> <span class="soft small" data-c="${j}"></span></div><span></span>
  ${tr.length?`<div class="tryrow row small"><span class="soft">Turned away:</span>${tr.map(t=>{const done=(g.ap||[]).includes(j+"|"+t);return`<span class="row" style="gap:6px"><s>${esc(t)}</s><button data-ap="${j}" data-t="${esc(t)}"${done?" disabled":""}>${done?"Sent":"Are you sure?"}</button></span>`}).join("")}</div>`:""}
  ${q?`<details><summary>Every answer that counted</summary>${q.b.map((b,k)=>`<div class="band">${beast(k)}<span>${esc(b.split(";").map(a=>a.trim().split("|")[0]).join(", "))}</span></div>`).join("")}</details>`:""}</div>`}).join("")}</div>`;
  $("#share").onclick=()=>send(shareText(),"Copied. Paste it into the group chat.");$("#tol").onclick=()=>show("league");
  view.querySelectorAll("[data-ap]").forEach(b=>b.onclick=()=>appeal(+b.dataset.ap,b.dataset.t,b));
- const c=()=>{const x=clock();$("#cd").textContent=x.n>N&&DAYS[x.n]?"A new road is open":`Next road in ${until(x.left)}`;if(x.n>N&&DAYS[x.n]){N=x.n;drawScene();start()}};c();tick=setInterval(c,15000);
+ const c=()=>{const x=clock();if(x.n===N){$("#cd").textContent=`Next road in ${until(x.left)}`;return}$("#cd").textContent="";if(!$("#newroad")){$("#fresh").innerHTML=`<button class="go" id="newroad">A new road is open. Play it</button>`;$("#newroad").onclick=roll}};c();tick=setInterval(c,15000);
  push().then(ok=>ok&&counts())}
 async function counts(){try{const n=N,c=await rpc("same",{p_key:S.key,p_n:n});if(cur!=="results"||n!==N||!c?.players)return;view.querySelectorAll("[data-c]").forEach(e=>{const j=+e.dataset.c,o=c.same?.[j]||0;if(game(N).a[j]?.v)e.textContent=o?`Also said by ${plural(o,"other player")}`:"Nobody else has said it yet"})}catch{}}
 async function appeal(j,t,b){const g=game(N);b.disabled=true;
- try{await rpc("appeal",{p_key:S.key,p_n:N,p_q:j,p_answer:t});b.textContent="Sent";(g.ap??=[]).push(j+"|"+t);save();toast("Sent. If it's added, you'll get the miles.")}
- catch{b.disabled=false;toast("That didn't send. Check your signal and try again.")}}
+ try{await rpc("appeal",{p_key:S.key,p_n:N,p_q:j,p_answer:t.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/’/g,"'").replace(/[^A-Za-z0-9 .,'&()/?!-]+/g," ").trim().slice(0,60)});b.textContent="Sent";(g.ap??=[]).push(j+"|"+t);save();toast("Sent. If it's added, you'll get the miles.")}
+ catch(e){b.disabled=false;toast(e.message==="too many"?"That's plenty for one day. Try again tomorrow.":e.refused?"That one couldn't be sent.":"That didn't send. Check your signal and try again.")}}
 // An appealed answer that has since been added gives its miles, for a week.
 function regrade(){let up=0;for(const n in S.games){const g=S.games[n];if(!g.done||!DAYS[n]||clock().n-n>7)continue;for(const k of g.ap||[]){const j=+k.split("|")[0],t=k.slice(k.indexOf("|")+1),h=check(DAYS[n].q[j],t).hit;if(h&&h.b>(g.a[j]?.b??-1)){up+=PTS[h.b]-(g.a[j]?.b>=0?PTS[g.a[j].b]:0);g.a[j]={v:h.v,b:h.b}}}}
- if(up){save();push();toast(`An answer of yours now counts. That's ${up} more miles.`)}}
+ if(up){save();push();if(cur==="results")results();toast(`An answer of yours now counts. That's ${up} more miles.`)}}
 
 // ---------- shared scores ----------
 let pushed="",pushing=null;
 const pack=()=>{const o={};for(const n of Object.keys(S.games).filter(n=>S.games[n].done))o[n]={m:S.games[n].a.reduce((t,x)=>t+(x&&x.b>=0?CHECK[x.b]:0),0),a:S.games[n].a.map(x=>x&&x.b>=0?[x.v,x.b]:0)};return o};
-async function push(){if(pushing)await pushing;return pushing=(async()=>{const all=pack(),days=Object.fromEntries(Object.entries(all).slice(-40)),doc={p_nick:S.nick,p_leagues:S.leagues.map(l=>l.code),p_days:days},j=JSON.stringify(doc);if(j===pushed)return true;if(!Object.keys(all).length&&!S.leagues.length)return false;
- try{uid=await rpc("save",{p_key:S.key,...doc});pushed=j;return true}catch{return false}})().finally(()=>pushing=null)}
-function merge(v){if(!v)return;S.nick||=v.nick||"";for(const n in v.days||{})if(!S.games[n]&&Array.isArray(v.days[n].a))S.games[n]={done:true,a:v.days[n].a.map(x=>x?{v:x[0],b:x[1]}:{v:null,b:-1})};for(const l of v.leagues||[])if(!S.leagues.some(x=>x.code===l.code))S.leagues.push(l);save()}
+// One save at a time, each with the latest scores. If this phone's clock ran ahead, leave out days that haven't opened.
+function push(){return pushing=(pushing||Promise.resolve()).then(async()=>{const all=Object.entries(pack()).slice(-40);if(!all.length&&!S.leagues.length&&!S.left.length)return false;
+ for(let k=0;k<3;k++){const doc={p_nick:clean(S.nick,20),p_leagues:S.leagues.map(l=>l.code),p_days:Object.fromEntries(all)},j=S.key+JSON.stringify(doc);if(j===pushed)return true;
+  try{S.uid=await rpc("save",{p_key:S.key,...doc});pushed=j;save();return true}catch(e){if(e.message!=="bad day"||!all.length)return false;all.pop()}}return false})}
+function merge(v){if(!v)return;S.nick||=v.nick||"";for(const n in v.days||{})if(!S.games[n]?.done&&Array.isArray(v.days[n].a))S.games[n]={done:true,a:v.days[n].a.map(x=>x?{v:x[0],b:x[1]}:{v:null,b:-1})};for(const l of v.leagues||[])if(!S.leagues.some(x=>x.code===l.code)&&!S.left.includes(l.code))S.leagues.push(l);save()}
 
 let lgSel=null,span="today";
-function league(){const join=/^#join-([a-z0-9]{8,12})$/.exec(location.hash)?.[1]||"";
- if(join&&!S.leagues.some(l=>l.code===join)||!S.leagues.length){return lgForm(join)}
- lgSel=S.leagues.find(l=>l.code===(join||lgSel?.code))||S.leagues[0];
- view.innerHTML=`<div class="row opt">${S.leagues.map(l=>`<button data-l="${esc(l.code)}" aria-pressed="${l===lgSel}">${esc(l.name)}</button>`).join("")}<button id="lnew">Join or start another</button></div><h1>${esc(lgSel.name)}</h1>
+function invited(){const m=/^#join-([a-z0-9]{8,12})/i.exec(location.hash);if(!m)return false;S.inv=m[1].toLowerCase();save();try{history.replaceState(history.state,"",location.pathname+location.search)}catch{}return true}
+function league(){if(S.inv&&S.leagues.some(l=>l.code===S.inv)){lgSel=S.leagues.find(l=>l.code===S.inv);S.inv="";save()}
+ if(S.inv||!S.leagues.length)return lgForm();
+ lgSel=S.leagues.find(l=>l.code===lgSel?.code)||S.leagues[0];const mine=lgSel;
+ view.innerHTML=`<div class="row opt">${S.leagues.map(l=>`<button data-l="${esc(l.code)}" aria-pressed="${l===lgSel}">${esc(l.name)}</button>`).join("")}<button id="lnew">Join or start another</button></div><h1>${esc(lgSel.name)}</h1>${game(N)?.done?"":playBtn()}
  <div class="row tabs">${[["today","Today"],["week","This week"],["all","All time"]].map(([k,t])=>`<button data-s="${k}" aria-pressed="${span===k}">${t}</button>`).join("")}</div><div id="tab"><p class="soft">Fetching scores…</p></div>
- <button class="go" id="inv">Invite friends</button><p class="soft small">League code: <b>${esc(lgSel.code)}</b></p><hr>
- <button id="leave" style="align-self:flex-start">Leave this league</button>`;
- view.querySelectorAll("[data-l]").forEach(b=>b.onclick=()=>{lgSel=S.leagues.find(l=>l.code===b.dataset.l);if(join)try{history.replaceState(null,"","#")}catch{}league()});
+ <button id="inv"${game(N)?.done?` class="go"`:""}>Invite friends</button><p class="soft small">League code: <b>${esc(lgSel.code)}</b></p>${game(N)?.done?playBtn():""}<hr>
+ <form id="nf"><label for="nn">Your nickname</label><div class="ans"><input class="in" id="nn" maxlength="20" autocomplete="off" value="${esc(S.nick)}"><button>Change</button></div></form>
+ <button id="leave" style="align-self:flex-start">Leave this league</button>`;wirePlay();
+ view.querySelectorAll("[data-l]").forEach(b=>b.onclick=()=>{lgSel=S.leagues.find(l=>l.code===b.dataset.l);league()});
  view.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{span=b.dataset.s;view.querySelectorAll("[data-s]").forEach(x=>x.setAttribute("aria-pressed",x===b));table()});
- $("#lnew").onclick=()=>lgForm("");
- $("#inv").onclick=()=>send(`Join my Loanen league, ${lgSel.name}: ${GAME_URL}#join-${lgSel.code}\nPlaying from your home screen? Go to Leagues and use the code ${lgSel.code}`,"Invite copied");
- $("#leave").onclick=e=>{if(e.target.dataset.sure){S.leagues=S.leagues.filter(l=>l!==lgSel);lgSel=null;save();push();league()}else{e.target.dataset.sure=1;e.target.textContent="Press again to leave"}};
+ $("#lnew").onclick=()=>{lgForm();$("#side").scrollTop=0};
+ $("#inv").onclick=()=>send(`Join my Loanen league, ${mine.name}: ${GAME_URL}#join-${mine.code}\nPlaying from your home screen? Go to Leagues and use the code ${mine.code}`,"Invite copied");
+ $("#nf").onsubmit=e=>{e.preventDefault();const v=clean($("#nn").value,20);if(!v)return toast("Pick a nickname first.");S.nick=v;save();$("#nn").blur();toast("You're now "+v+".");table()};
+ $("#leave").onclick=e=>{if(e.target.dataset.sure){S.leagues=S.leagues.filter(l=>l.code!==mine.code);S.left=[...new Set([...S.left,mine.code])].slice(-50);lgSel=null;save();push();league();$("#side").scrollTop=0;toast("You've left "+mine.name+".")}else{e.target.dataset.sure=1;e.target.textContent="Press again to leave"}};
  table()}
 let seq=0;
 async function table(){const my=++seq,code=lgSel.code,wk=n=>Math.floor((BASE+n-1+3)/7),nowN=clock().n;if(span==="today"&&!game(nowN)?.done){$("#tab").innerHTML=`<p>Today's scores open once you've finished today's journey.</p>`;return}
  let l=null,sent=await push();try{l=await rpc("league",{p_code:code})}catch{}if(my!==seq||cur!=="league"||!$("#tab"))return;
- const ppl=[{nick:S.nick||"You",days:pack(),me:1},...(l?.players||[]).filter(p=>p.id!==uid)];
- const rows=ppl.map(p=>{let m=0,c=0;for(const n in p.days||{})if(span==="all"||(span==="today"?+n===nowN:wk(+n)===wk(nowN))){const a=p.days[n].a;m+=(Array.isArray(a)?a:[]).reduce((t,x)=>t+(PTS[x?.[1]]||0),0);c++}return{p,m,c}}).filter(r=>r.c||r.p.me).sort((a,b)=>b.m-a.m);
- $("#tab").innerHTML=`${l&&sent?"":`<p class="soft">Couldn't reach the shared scores just now. Yours is saved and will go up next time.</p>`}<table><thead><tr><th>Player</th>${span==="today"?"":"<th>Days</th>"}<th>Miles</th></tr></thead><tbody>${rows.map((r,i)=>{const a=span==="today"&&r.p.days[nowN]?.a;return`<tr><td><b>${i+1}. ${esc(r.p.nick||"Someone")}${r.p.me?" (you)":""}</b>${Array.isArray(a)?`<div class="small soft">${a.map(x=>x?esc(x[0]):"–").join(", ")}</div>`:""}</td>${span==="today"?"":`<td>${r.c}</td>`}<td>${r.m}</td></tr>`}).join("")}</tbody></table>${l&&rows.length<2?`<p class="soft small" style="margin-top:10px">Only you so far. Send the invite round.</p>`:""}`}
-function lgForm(code){view.innerHTML=`<h1>Play against your friends</h1><p>A league is a table of who went furthest today, this week and since the start.</p><label for="nick">Your nickname</label><input class="in" id="nick" maxlength="20" autocomplete="off" value="${esc(S.nick)}"><hr>
- <h3>Join a league</h3><label for="code">League code</label><input class="in" id="code" maxlength="12" autocomplete="off" autocapitalize="off" value="${esc(code)}"><button class="go" id="jn">Join league</button><hr><h3>Start a league</h3><label for="lname">League name</label><input class="in" id="lname" maxlength="30" autocomplete="off"><button id="mk">Start league</button>${S.leagues.length?`<button id="bk">Back to my league</button>`:""}`;
- const nick=()=>{const v=$("#nick").value.trim();if(!v){toast("Pick a nickname first.");$("#nick").focus();return false}S.nick=v;return true};
- const fin=async l=>{if(!S.leagues.some(x=>x.code===l.code))S.leagues.push(l);lgSel=l;save();const ok=await push();show("league");if(!ok)toast("You're in. Your scores will go up when you're back online.")};
- $("#jn").onclick=async()=>{const c=$("#code").value.trim().toLowerCase();if(!nick())return;if(!/^[a-z0-9]{8,12}$/.test(c))return toast("That code doesn't look right.");let l;try{l=await rpc("league",{p_code:c})}catch{return toast("Couldn't reach the leagues. Try again in a minute.")}if(!l)return toast("There's no league with that code.");fin({code:c,name:String(l.name).slice(0,30)})};
- $("#mk").onclick=async()=>{const name=$("#lname").value.trim();if(!nick())return;if(!name)return toast("Give the league a name.");const c=Array.from(crypto.getRandomValues(new Uint8Array(9)),x=>"abcdefghjkmnpqrstuvwxyz23456789"[x%31]).join("");try{await rpc("league_new",{p_code:c,p_name:name})}catch{return toast("Couldn't start the league. Try again in a minute.")}fin({code:c,name})};
- if($("#bk"))$("#bk").onclick=()=>{try{history.replaceState(null,"","#")}catch{}show("league")}}
+ const ppl=[{nick:S.nick||"You",days:pack(),me:1},...(l?.players||[]).filter(p=>p.id!==S.uid)];
+ const rows=ppl.map(p=>{let m=0,c=0;for(const n in p.days||{})if(span==="all"||(span==="today"?+n===nowN:wk(+n)===wk(nowN))){const a=p.days[n].a;m+=(Array.isArray(a)?a:[]).reduce((t,x)=>t+(PTS[x?.[1]]||0),0);c++}return{p,m,c}}).filter(r=>r.c||r.p.me).sort((a,b)=>b.m-a.m),rank=x=>rows.findIndex(q=>q.m===x.m)+1;
+ $("#tab").innerHTML=`${l&&sent?"":`<p class="soft">Couldn't reach the shared scores just now. Yours is saved and will go up next time.</p>`}<table><thead><tr><th>Player</th>${span==="today"?"":"<th>Days</th>"}<th>Miles</th></tr></thead><tbody>${rows.map((r,i)=>{const a=span==="today"&&r.p.days[nowN]?.a;return`<tr><td><b>${rank(r)}. ${esc(r.p.nick||"Someone")}${r.p.me?" (you)":""}</b>${Array.isArray(a)?`<div class="small soft">${a.map(x=>x?esc(x[0]):"–").join(", ")}</div>`:""}</td>${span==="today"?"":`<td>${r.c}</td>`}<td>${r.m}</td></tr>`}).join("")}</tbody></table>${l&&rows.length<2?`<p class="soft small" style="margin-top:10px">Only you so far. Send the invite round.</p>`:""}`}
+function lgForm(){const inv=S.inv,nick=`<label for="nick">Your nickname</label><input class="in" id="nick" maxlength="20" autocomplete="off" value="${esc(S.nick)}">`;
+ view.innerHTML=inv?`<h1 id="iname">You've been invited to a league</h1><p>Pick a nickname and you're in. The table shows who went furthest today, this week and since the start.</p>
+ <form id="jf">${nick}<input type="hidden" id="code" value="${esc(inv)}"><button class="go">Join the league</button></form><button data-play>${game(N)?.done?"Back to today's results":"Play first, join later"}</button><button id="no">No thanks</button>`
+ :`<h1>Play against your friends</h1><p>A league is a table of who went furthest today, this week and since the start.</p>${nick}<hr>
+ <h3>Start a league</h3><form id="mf"><label for="lname">League name</label><input class="in" id="lname" maxlength="30" autocomplete="off"><button class="go">Start league</button></form><hr>
+ <h3>Join a league</h3><form id="jf"><label for="code">League code</label><input class="in" id="code" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false"><button>Join league</button></form><hr>${S.leagues.length?`<button id="bk">Back to my league</button>`:""}${playBtn()}`;wirePlay();
+ let busy=false;const who=()=>{const v=clean($("#nick").value,20);if(!v){toast("Pick a nickname first.");$("#nick").focus();return false}S.nick=v;save();return true};
+ const run=async(f,job)=>{if(busy)return;busy=true;const b=f.querySelector("button");b.disabled=true;try{await job()}finally{busy=false;b.disabled=false}};
+ const fin=async l=>{if(!S.leagues.some(x=>x.code===l.code))S.leagues.push(l);S.left=S.left.filter(c=>c!==l.code);S.inv="";lgSel=l;save();const sent=await push();if(cur==="league")show("league");toast(sent?`You're in ${l.name}.`:"You're in. Your scores will go up when you're back online.")};
+ const room=()=>S.leagues.length<30||(toast("You're in 30 leagues already. Leave one first."),false);
+ $("#jf").onsubmit=e=>{e.preventDefault();const t=$("#code").value.trim().toLowerCase(),c=(/#join-([a-z0-9]{8,12})/.exec(t)||[])[1]||t;if(!who()||!room())return;if(!/^[a-z0-9]{8,12}$/.test(c))return toast("That code doesn't look right.");
+  run(e.target,async()=>{let l;try{l=await rpc("league",{p_code:c})}catch{return toast("Couldn't reach the leagues. Try again in a minute.")}if(!l)return toast("There's no league with that code.");await fin({code:c,name:clean(l.name,30)})})};
+ if(inv){$("#no").onclick=()=>{S.inv="";save();S.leagues.length?league():start()};rpc("league",{p_code:inv}).then(l=>{if(l&&$("#iname")&&S.inv===inv)$("#iname").textContent=`You've been invited to ${clean(l.name,30)}`},()=>{})}
+ else{$("#mf").onsubmit=e=>{e.preventDefault();const name=clean($("#lname").value,30);if(!who()||!room())return;if(!name)return toast("Give the league a name.");
+  run(e.target,async()=>{const c=Array.from(crypto.getRandomValues(new Uint8Array(9)),x=>"abcdefghjkmnpqrstuvwxyz23456789"[x%31]).join("");try{await rpc("league_new",{p_code:c,p_name:name})}catch{return toast("Couldn't start the league. Try again in a minute.")}await fin({code:c,name})})};
+  if($("#bk"))$("#bk").onclick=league}}
 
 function streak(best){const d=Object.keys(S.games).filter(n=>S.games[n].done).map(Number).sort((a,b)=>a-b);if(best){let b=0,c=0;d.forEach((n,i)=>{c=d[i-1]===n-1?c+1:1;b=Math.max(b,c)});return b}let n=clock().n,c=0;if(!S.games[n]?.done)n--;while(S.games[n]?.done){c++;n--}return c}
 function stats(){const g=Object.values(S.games).filter(x=>x.done),ms=g.map(miles),t=PTS.map((_,b)=>g.reduce((s,x)=>s+x.a.filter(a=>a&&a.b===b).length,0)),mx=Math.max(1,...t);
  view.innerHTML=`<h1>Your travels</h1>${g.length?"":"<p>Finish a journey and your record starts here.</p>"}<div class="nums"><div><b>${streak()}</b>day streak</div><div><b>${streak(true)}</b>best streak</div><div><b>${g.length}</b>journeys finished</div><div><b>${g.length?Math.round(ms.reduce((a,b)=>a+b,0)/g.length):0}</b>miles on average</div><div><b>${Math.max(0,...ms)}</b>furthest in a day</div><div><b>${ms.reduce((a,b)=>a+b,0)}</b>miles in all</div></div>
- <h2>Animals spotted</h2>${t.map((c,b)=>`<div class="tally">${beast(b)}<div class="t" style="width:${c/mx*100}%"></div><b>${c}</b></div>`).join("")}<hr><button id="back">Back to the road</button>`;$("#back").onclick=start}
+ <h2>Animals spotted</h2>${t.map((c,b)=>`<div class="tally">${beast(b)}<div class="t" style="width:${c/mx*100}%${c?"":";min-width:0"}"></div><b>${c}</b></div>`).join("")}<hr>${playBtn()}`;wirePlay()}
 function how(){view.innerHTML=`<h1>How to play</h1><p>Each question asks for one thing out of many. Type any right answer. Your first right one is the one you keep, so think before you send the obvious one.</p>
  <div class="sp6">${ANIMALS.map((a,i)=>`<div class="r${i}">${beast(i)}<b>${a[0]}</b>${PTS[i]} miles</div>`).join("")}</div>
  <ul><li>You get 25 seconds a question, and as many wrong goes as you like.</li><li>Spelling doesn't have to be perfect. A near miss brings up "Did you mean".</li><li>A surname will do if only one person on the list has it.</li><li>Rarity is an estimate of how many people would say it, set before the day starts.</li><li>If an answer is turned away and you think it's right, press "Are you sure?" on your results.</li><li>Everyone gets the same questions. A new road opens at 8am.</li></ul>
  <h2>Settings</h2><div class="row opt"><button id="s-big" aria-pressed="${!!S.big}">Larger text</button><button id="s-slow" aria-pressed="${!!S.slow}">Play without the timer</button></div>
  <h3>Move to another phone</h3><p class="soft small">Copy your player code here, then paste it in on the other phone or in the home screen version. Keep it to yourself: whoever has it plays as you.</p><button id="k-copy">Copy my player code</button><form class="ans" id="k-form"><input id="k-in" aria-label="Player code" placeholder="Paste a player code" autocomplete="off" autocapitalize="off" maxlength="40"><button>Use it</button></form>
  <p class="soft small">Your games are saved in this browser. Your miles and answers are also kept in the game's own database. People in your leagues see them with your nickname; everyone else only sees how many players gave each answer.</p>
- <p class="soft small">Loanen is an Ulster-Scots word for a country lane. This is a fan-made game inspired by Boreen, the daily trivia game from Ireland. It isn't connected to Boreen.</p><button id="back">Back to the road</button>`;
- $("#back").onclick=start;$("#k-copy").onclick=async()=>{await push();copy(S.key,"Player code copied")};
- $("#k-form").onsubmit=async e=>{e.preventDefault();const k=$("#k-in").value.trim().toLowerCase();if(!/^[a-f0-9]{32}$/.test(k))return toast("That isn't a player code.");let v;try{v=await rpc("load",{p_key:k})}catch{return toast("Couldn't reach the server. Try again in a minute.")}if(!v)return toast("No player has that code.");S.key=k;S.nick=v.nick||S.nick;pushed="";merge(v);await push();travel(true);toast("Welcome back"+(S.nick?", "+S.nick:"")+".");show("stats")};
+ <p class="soft small">Loanen is an Ulster-Scots word for a country lane. This is a fan-made game inspired by Boreen, the daily trivia game from Ireland. It isn't connected to Boreen.</p>${playBtn()}`;
+ wirePlay();$("#k-copy").onclick=()=>{if(!Object.values(S.games).some(g=>g.done)&&!S.leagues.length)return toast("Finish a journey or join a league first, so there's something to move.");copy(S.key,"Player code copied");push()};
+ $("#k-form").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector("button"),k=$("#k-in").value.trim().toLowerCase();if(!/^[a-f0-9]{32}$/.test(k))return toast("That isn't a player code.");if(k===S.key)return toast("That's this phone's own code.");b.disabled=true;let v;try{v=await rpc("load",{p_key:k})}catch{b.disabled=false;return toast("Couldn't reach the server. Try again in a minute.")}b.disabled=false;if(!v)return toast("No player has that code.");
+  // take the old player on this phone out of its leagues, so nobody appears twice
+  if(pushed||S.uid)rpc("save",{p_key:S.key,p_nick:S.nick,p_leagues:[],p_days:{}}).catch(()=>{});
+  S.key=k;S.uid=null;S.nick=v.nick||S.nick;pushed="";S.left=[];merge(v);await push();if(cur!=="play")travel(true);toast("Welcome back"+(S.nick?", "+S.nick:"")+".");if(cur==="how")show("stats")};
  $("#s-big").onclick=()=>{S.big=S.big?0:1;save();document.documentElement.dataset.big=S.big;how()};$("#s-slow").onclick=()=>{S.slow=S.slow?0:1;const g=game(N);if(g&&!g.done&&!g.a[g.i])g.t0=Date.now();save();how()}}
 
 // ---------- boot ----------
-$("#logo").onclick=start;for(const x of["league","stats","how"])$("#n-"+x).onclick=()=>show(x);
+$("#logo").onclick=$("#n-play").onclick=()=>{if(clock().n!==N&&cur!=="play")roll().then(start);else start()};for(const x of INFO)$("#n-"+x).onclick=()=>show(x);
 const ro=new ResizeObserver(()=>{clearTimeout(ro.t);ro.t=setTimeout(drawScene,80)});
-addEventListener("hashchange",()=>{if(/^#join-/.test(location.hash))show("league")});
-const ok=d=>d&&Number.isInteger(d.n)&&Array.isArray(d.q)&&d.q.length===7&&d.q.every(q=>Array.isArray(q.b)&&q.b.length===6&&q.q&&SUBJECTS[q.s]);
-async function boot(){load();N=clock().n;ro.observe($("#scene"));
- try{for(const d of await(await fetch("days.json",{cache:"no-cache"})).json())if(ok(d))DAYS[d.n]=d}catch{}
- drawScene();/^#join-/.test(location.hash)?show("league"):start();
- try{const v=await rpc("load",{p_key:S.key});const had=!!game(N);merge(v);if(!had&&game(N)?.done){travel(true);if(cur==="home")start()}}catch{}
+addEventListener("popstate",e=>{if(document.body.classList.contains("asking")||/^#join-/i.test(location.hash))return;e.state?.v?show(e.state.v,true):INFO.includes(cur)&&start()});
+addEventListener("hashchange",()=>{if(!invited())return;document.body.classList.contains("asking")?toast("Finish this question, then open Leagues to join."):show("league")});
+// Another tab saved something: use it, so a finished game can't be started again
+addEventListener("storage",e=>{if(e.key!==KEY||!e.newValue)return;let done=false;try{done=!!JSON.parse(e.newValue).games?.[N]?.done}catch{return}if(cur==="play"&&!done)return;load();if(done&&(cur==="home"||cur==="play"))start()});
+async function boot(){load();N=clock().n;ro.observe($("#scene"));try{history.replaceState(null,"")}catch{}
+ await getDays();N=clock().n;drawScene();invited()?show("league"):start();
+ try{const v=await rpc("load",{p_key:S.key}),had=!!game(N)?.done,leagues=S.leagues.length;merge(v);if(!had&&game(N)?.done){travel(true);if(!INFO.includes(cur))start()}else if(cur==="league"&&!leagues&&S.leagues.length&&!S.inv&&!$("#nick")?.value&&!$("#lname")?.value)show("league")}catch{}
  regrade();push()}
-// Coming back to the app the next morning: fetch the new road.
-document.addEventListener("visibilitychange",async()=>{if(document.hidden)return;const n=clock().n;if(n===N||cur==="play")return;try{for(const d of await(await fetch("days.json",{cache:"no-cache"})).json())if(ok(d))DAYS[d.n]=d}catch{}if(DAYS[n]&&cur!=="play"){N=n;drawScene();if(cur==="home"||cur==="results")start()}});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)roll()});setInterval(()=>{if(cur!=="results")roll()},30000);
 boot()
 }
